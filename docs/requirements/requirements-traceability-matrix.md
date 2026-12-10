@@ -2,31 +2,32 @@
 
 | Field | Value |
 |---|---|
-| Source | BRD v1.0. Companion documents: [functional-requirements.md](functional-requirements.md), [business-rules.md](business-rules.md), [acceptance-criteria.md](acceptance-criteria.md), [non-functional-requirements.md](non-functional-requirements.md), [development-roadmap.md](development-roadmap.md) |
-| Status | Draft baseline. **No implementation or tests exist yet.** Every test status is `Planned`. |
+| Source | BRD v1.0. Companion documents: [functional-requirements.md](functional-requirements.md), [business-rules.md](business-rules.md), [acceptance-criteria.md](acceptance-criteria.md), [non-functional-requirements.md](non-functional-requirements.md), [development-roadmap.md](development-roadmap.md), [microservice-boundaries.md](../architecture/microservice-boundaries.md), [architecture-decisions.md](../architecture/architecture-decisions.md) |
+| Status | **Updated for SDD Phase 1 Architecture (8 Physical Microservices — `DEC-01` / `ADR-002`).** No production implementation exists yet; every production test status is `Planned`. |
 
 ## 1. How to read this matrix
 
-**Trace chain:** `BRD Requirement ID → Business Module → Proposed (candidate) Microservice → API/Capability → Acceptance Criteria → Test Coverage` (plus the roadmap module that delivers it).
+**Trace chain:** `BRD Requirement ID → Business Module → Proposed Microservice → API/Capability → Acceptance Criteria → Test Coverage` (plus the roadmap module that delivers it).
 
 > [!IMPORTANT]
-> **"Proposed Microservice" means a candidate service boundary.** BRD Appendix A.1 recommends starting as a **modular monolith** and extracting microservices only when justified. Each candidate service below matches a BRD Appendix A.2 module, so the matrix stays valid under either option: each one can be deployed separately or run as a module inside one Spring Boot application. The final choice is [OQ-01](open-questions.md#oq-01) and is decided in the architecture phase.
+> **Approved Microservices Direction (`DEC-01` / `ADR-001`):** Product Owner direction explicitly **supersedes BRD Appendix A.1** (modular monolith) and adopts **physical microservices from day one**. SDD Phase 1 ([microservice-boundaries.md](../architecture/microservice-boundaries.md), [ADR-002](../architecture/architecture-decisions.md#adr-002)) finalizes **8 independently deployable microservices** (`api-gateway` + 7 domain services) and explicitly defers `notification-service` to post-MVP (`M11`).
 
 > [!NOTE]
-> **API/Capability entries are indicative.** They show what each requirement needs so it can be traced and sized. They are **not** an approved API contract. Paths, verbs and payloads will be finalised in the architecture/API design phase (OpenAPI).
+> **API/Capability entries are indicative.** They show what each requirement needs so it can be traced and sized. They are **not** an approved API contract. Detailed OpenAPI contracts and database schemas belong to SDD Phase 2.
 
-### 1.1 Candidate services (from BRD Appendix A.2)
+### 1.1 Finalized MVP microservices (Phase 1 — [ADR-002](../architecture/architecture-decisions.md#adr-002))
 
-| Candidate service | BRD A.2 module | Responsibility (BRD) |
+| Proposed microservice | BRD A.2 alignment | Responsibility (Phase 1 finalized boundary) |
 |---|---|---|
-| `identity-service` | identity | Registration, authentication, profile and user settings |
-| `consent-service` | consent | Provider authorisations, scopes, revocation and audit |
-| `portfolio-service` | portfolio | Canonical portfolio models, provider (INDmoney MCP) adapter and snapshots |
-| `expense-service` | expenses | Transactions, categories, budgets and import pipeline |
-| `news-service` | news | News provider adapter, article metadata, watchlist and matching |
-| `ai-cfo-service` | ai | Gemini configuration, Spring AI ChatClient, prompts, advisors, tools and conversation history |
-| `analytics-service` | analytics | Deterministic calculations and dashboard projections |
-| `platform-common` | common | Shared errors, security context, time/currency utilities and observability, plus *[Assumption]* audit-event store and API gateway/BFF |
+| `api-gateway` | common (edge) | Single HTTP/HTTPS edge ingress, routing, CORS, Redis rate limiting, correlation ID, JWT pre-check, forged-header stripping |
+| `identity-service` | identity | Registration, authentication, Google OIDC, JWT/JWKS issuance, session revocation, **User Profile (`IAM-04`)**, Data Rights (`IAM-06`) orchestration, auth email adapter |
+| `consent-service` | consent | Provider & platform Consent Records (`IAM-07`, `BR-03`), External Connections, **KMS-encrypted OAuth Token Vault**, and centralized **immutable redacted `AuditEvent` store** (via RabbitMQ) |
+| `portfolio-service` | portfolio | Canonical portfolio models, strictly read-only `PortfolioProviderAdapter` (INDmoney MCP gated `DEC-14`), snapshots, market data, capability matrix |
+| `expense-service` | expenses | Transactions (5 `DEC-13` types), categories, **Budgets (`EXP-09`)**, two-step CSV/Excel import pipeline, transaction export (zero external provider dependencies — `BR-16`) |
+| `news-service` | news | `NewsProviderAdapter` (Marketaux candidate / GNews fallback gated `DEC-15`), India/US attributed metadata, watchlist, bookmarks, explainable non-causal matching |
+| `ai-cfo-service` | ai | Spring AI + Google Gemini (platform key `DEC-11`, Paid Tier prod), read-only tool allowlist & turn caps, server-side JWT propagation, conversations & user-approved memory |
+| `analytics-service` | analytics | Consolidated Overview Dashboard projections (`DASH-*`), deterministic calculation engine (`BR-09`, `AI-11`), partial Net Worth logic (`BR-05`), sourced FX boundary (`BR-15`) |
+| `libs/` *(non-domain shared utilities)* | common | Shared error envelopes, correlation-ID/JWT filter utilities, `BigDecimal`/ISO-currency/time types, redacted log converters — **zero domain entities or shared DB access** |
 
 ### 1.2 Test-coverage legend
 
@@ -145,7 +146,7 @@
 | MCP-02 | Must | Portfolio Integration / Consent | portfolio-service + consent-service | Provider auth/consent flow; encrypted token broker; tokens never reach the client or logs | AC-15, AC-18, Inline | I, SEC · T-MCP-C, T-SEC-SECRETS | M0 → M6 | Planned — ⚠ OQ-06 |
 | MCP-03 | Must | Portfolio Integration | portfolio-service | Scope enforcement + read-only tool allowlist | AC-02, AC-08, Inline | C, SEC, ARCH · T-MCP-C, T-ARCH | M6 | Planned |
 | MCP-04 | Must | Portfolio Integration | portfolio-service | Anti-corruption mapper from provider payload to canonical Holding / Instrument / Snapshot / MarketDataPoint with provenance | AC-06, Inline | U, C · T-MCP-C | M6 | Planned |
-| MCP-05 | Must | Portfolio Integration | portfolio-service (+ platform-common) | Timeout, bounded retry, rate-limit and circuit-breaker policies | PAC-16, AC-16 (partial) | RES · T-RES | M6 | Planned |
+| MCP-05 | Must | Portfolio Integration | portfolio-service (+ `libs/` resilience standards) | Timeout, bounded retry, rate-limit and circuit-breaker policies | PAC-16, AC-16 (partial) | RES · T-RES | M6 | Planned |
 | MCP-06 | Must | Portfolio Integration | portfolio-service | `GET /api/v1/connections/{provider}/status` (connected / stale / error, last refresh) | AC-06, Inline | I, E2E · T-PORT | M6 | Planned — ⚠ OQ-35 |
 | MCP-07 | Must | Portfolio Integration | portfolio-service + consent-service | `DELETE /api/v1/connections/{provider}` → revoke, stop calls, cleanup | AC-07, Inline | I, SEC · T-PORT | M6 | Planned — ⚠ OQ-38 |
 
@@ -155,7 +156,7 @@
 
 | BRD ID | Business module | Candidate service(s) | Enforcement capability | Acceptance | Test coverage | Roadmap |
 |---|---|---|---|---|---|---|
-| BR-01 | Cross-cutting (Security) | All; platform-common security context; ai-cfo-service tool guard | Object-level ownership checks on every repository and service path; identity from the server context only | AC-02, AC-11, AC-14 | SEC, I, AIE · T-SEC-ISO | M1 onward (every module) |
+| BR-01 | Cross-cutting (Security) | All services (`api-gateway` + `libs/` JWT context + `ai-cfo-service` tool guard) | Object-level ownership checks on every repository and service path; identity from the server context only | AC-02, AC-11, AC-14 | SEC, I, AIE · T-SEC-ISO | M1 onward (every module) |
 | BR-02 | Portfolio | portfolio-service, ai-cfo-service | Read-only scopes; MCP allowlist; no execution endpoints | AC-08 | ARCH, C, AIE · T-ARCH | M6, M9 |
 | BR-03 | Consent & Connections | consent-service | ConsentRecord before connection; revocation stops calls | AC-07, AC-18 | I, E2E · T-CONSENT | M2, M6 |
 | BR-04 | Portfolio | portfolio-service | Provenance fields on the canonical model | AC-06 | U, C · T-MCP-C | M6 |
@@ -168,8 +169,8 @@
 | BR-11 | News / AI | news-service, ai-cfo-service | `matchReason`; no-causality guardrail | AC-10 | U, AIE · T-NEWS, T-AI-EVAL | M8, M9 |
 | BR-12 | AI / Portfolio | ai-cfo-service, portfolio-service | Capability map; "unavailable ≠ zero" handling | AC-06, AC-13 | C, AIE · T-AI-EVAL | M6, M9 |
 | BR-13 | AI CFO | ai-cfo-service | Guardrail advisor; refusal evaluation cases | AC-08, PAC-12 | AIE · T-AI-EVAL | M9 |
-| BR-14 | Cross-cutting | platform-common | UTC storage; display in the profile time zone | AC-05 | U · T-EXP, T-DASH | M1, M3 |
-| BR-15 | Cross-cutting | platform-common, analytics-service | Money type with ISO currency; sourced FX with timestamp | — (no formal AC) | U · T-DASH | M3, M7 — ⚠ OQ-12 |
+| BR-14 | Cross-cutting | `libs/` + all services | UTC storage; display in the profile time zone (`LocalDate` proposed for transaction dates) | AC-05 | U · T-EXP, T-DASH | M1, M3 |
+| BR-15 | Cross-cutting | `libs/`, analytics-service | Money type (`BigDecimal`) with ISO currency; sourced FX with timestamp | — (no formal AC) | U · T-DASH | M3, M7 — ⚠ OQ-12 |
 | BR-16 | Cross-cutting (Resilience) | All | Module isolation; circuit breakers; no runtime dependency of expenses on external providers | AC-16 | RES, E2E · T-RES | M3 onward, verified in M10 |
 
 ---
@@ -178,8 +179,8 @@
 
 | Keys | Theme | Candidate service(s) | Capability | Acceptance / DoD | Test coverage | Roadmap |
 |---|---|---|---|---|---|---|
-| A-SEC-01–06 | AuthN/AuthZ hardening | identity-service, platform-common | Spring Security config, rate limiting, brute-force protection | AC-01, AC-02, A-DOD-03 | SEC · T-IAM, T-SEC-ISO | M1 |
-| A-SEC-07–12 | Data protection | platform-common, consent-service | TLS, encryption at rest, KMS for tokens, log redaction, backups | AC-15, A-DOD-04 | SEC · T-SEC-SECRETS | M1, M2, M10 |
+| A-SEC-01–06 | AuthN/AuthZ hardening | identity-service, api-gateway, all services (`libs/`) | Spring Security JWT/JWKS verification, edge header stripping, rate limiting, brute-force protection | AC-01, AC-02, A-DOD-03 | SEC · T-IAM, T-SEC-ISO | M1 |
+| A-SEC-07–12 | Data protection | api-gateway, consent-service, all services (`libs/`) | TLS, encryption at rest, KMS for tokens, log redaction, backups | AC-15, A-DOD-04 | SEC · T-SEC-SECRETS | M1, M2, M10 |
 | A-SEC-13–18 | Consent and user controls | consent-service, identity-service, ai-cfo-service | Consent UX and records; disconnect explanation; export/deletion; memory controls | AC-14, AC-18 | E2E · T-CONSENT, T-DATA-RIGHTS | M2, M9, M10 |
 | A-SEC-19–25, A-TOOL-01/02, A-AIR-01–08 | AI safeguards | ai-cfo-service | Tool allowlist, schema validation, output validation, prompt-injection defence | AC-08, AC-11–AC-13, AC-17, PAC-18 | AIE, SEC, ARCH · T-AI-EVAL, T-ARCH | M9 |
 | A-SEC-26 | Compliance review | — (governance) | Legal/compliance sign-off | Launch gate | Review checklist | M10 |
@@ -191,13 +192,13 @@
 | A-NMC-01–05 | News provider controls | news-service | Licensing-aware storage; normalisation; untrusted-content handling | AC-09, PAC-18 | C · T-NEWS | M0, M8 |
 | A-ERR-01–11 | Error handling | All | Defined degraded states; correlation IDs; safe messages | AC-13, AC-16, A-DOD-05 | RES, E2E · T-RES | Every module |
 | A-NFR-01, 03 | Performance and scalability | All | Caching, pagination, bounded queries | Targets TBD (OQ-05) | PERF | M10 |
-| A-NFR-02, 04, 12 | Availability, reliability, recoverability | All, platform-common | SLOs, circuit breakers, backups and restore drills | Targets TBD (OQ-05) | RES, restore drill | M10 |
+| A-NFR-02, 04, 12 | Availability, reliability, recoverability | All services, api-gateway | SLOs, circuit breakers, RabbitMQ DLQ/outbox, backups and restore drills | Targets TBD (OQ-05) | RES, restore drill | M10 |
 | A-NFR-05, 06 | Security and privacy programme | All | SAST/SCA/secret scanning, penetration test, privacy workflows | A-DOD-03/04 | SEC | M1 (CI), M10 |
 | A-NFR-07, 08, A-UX-01–08 | Accessibility, compatibility, UX | Web client | WCAG 2.2 AA, responsive layouts, state patterns | A-DOD-08 | A11Y, E2E | Every UI module |
 | A-NFR-09 | Maintainability | All | Module boundaries, OpenAPI, code review | A-DOD-06 | ARCH · T-ARCH | M1 onward |
-| A-NFR-10, A-OBS-01–06 | Observability | platform-common | Structured logs, metrics, tracing, redaction | A-DOD-07 | I · T-SEC-SECRETS | M1 onward |
-| A-NFR-11, 13 | Data integrity, i18n | platform-common | Money and time types; locale formatting | — | U | M1, M3 |
-| A-PA-01–06 | Product analytics | platform-common (web client) | Privacy-minimised event tracking | — | Review | M10 — ⚠ OQ-52 |
+| A-NFR-10, A-OBS-01–06 | Observability | api-gateway + all services (`libs/` OTel/redaction) | Structured logs, metrics, tracing, correlation IDs, redaction | A-DOD-07 | I · T-SEC-SECRETS | M1 onward |
+| A-NFR-11, 13 | Data integrity, i18n | `libs/` + all data-owning services | Money (`BigDecimal`), ISO currency and time types; locale formatting | — | U | M1, M3 |
+| A-PA-01–06 | Product analytics | Web client + `api-gateway` / telemetry | Privacy-minimised event tracking | — | Review | M10 — ⚠ OQ-52 |
 | A-AIQ-01–04 | AI quality evaluation | ai-cfo-service | Evaluation harness and review process | Phase 4 exit (thresholds TBD, OQ-44) | AIE · T-AI-EVAL | M0 (seed), M9 |
 
 ---

@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: spike-01-gemini-spring-ai
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:}
+        chat:
+          options:
+            model: ${GEMINI_MODEL:gemini-2.5-flash}
+            temperature: 0.2
+
+logging:
+  level:
+    org.springframework.ai: INFO

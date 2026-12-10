@@ -1,0 +1,23 @@
+# Local secrets and environment files (NEVER commit)
+.env
+.env.*
+*.env
+*.pem
+*.key
+*secret*
+*token*.json
+!docs/**
+
+# Build artifacts
+target/
+build/
+dist/
+node_modules/
+.mvn/timing.properties
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

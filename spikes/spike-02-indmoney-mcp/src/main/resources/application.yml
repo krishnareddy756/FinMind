@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: spike-02-indmoney-mcp
+  ai:
+    mcp:
+      client:
+        enabled: true
+        initialized: false
+        type: SYNC
+        request-timeout: 10s
+        toolcallback:
+          enabled: true
