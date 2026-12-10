@@ -198,6 +198,7 @@
                     <artifactId>spotless-maven-plugin</artifactId>
                     <version>${spotless-maven-plugin.version}</version>
                     <configuration>
+                        <lineEndings>UNIX</lineEndings>
                         <java>
                             <removeUnusedImports/>
                             <trimTrailingWhitespace/>
