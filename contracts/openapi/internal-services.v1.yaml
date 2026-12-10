@@ -1,0 +1,608 @@
+openapi: 3.1.0
+info:
+  title: FinMind Internal Microservice REST Contracts (/internal/v1/)
+  version: 1.0.0
+  summary: Strictly internal service-to-service REST endpoints across the 4-layer acyclic microservice DAG. NEVER exposed via api-gateway (403 INTERNAL_ROUTE_FORBIDDEN).
+servers:
+  - url: http://internal.finmind.local
+    description: Private Docker Network / AWS VPC Service Discovery Only
+tags:
+  - name: IdentityInternal
+  - name: ConsentTokenBroker
+  - name: ExpenseInternal
+  - name: AnalyticsCalculationsInternal
+  - name: PortfolioInternal
+  - name: NewsInternal
+
+paths:
+  /internal/v1/users/me/preferences:
+    get:
+      operationId: internalGetUserPreferences
+      tags: [IdentityInternal]
+      summary: Read-only user currency, timeZone, locale, and emailVerified state (called by analytics-service, ai-cfo-service)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+      responses:
+        "200":
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [userId, emailVerified, accountStatus, preferredCurrency, timeZone, locale]
+                properties:
+                  userId: { type: string, format: uuid }
+                  emailVerified: { type: boolean }
+                  accountStatus: { type: string }
+                  preferredCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+                  timeZone: { type: string }
+                  locale: { type: string }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/connections/{provider}/access-token:
+    post:
+      operationId: internalBrokerProviderAccessToken
+      tags: [ConsentTokenBroker]
+      summary: Issue short-lived read-only external provider access token ONLY to portfolio-service when active consent exists (ADR-008, A-MCS-01)
+      security: [{ BearerAuth: [], ServiceAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requiredScopes]
+              properties:
+                requiredScopes:
+                  type: array
+                  minItems: 1
+                  items: { type: string, enum: ["portfolio:read", "market:read"] }
+      responses:
+        "200":
+          description: Short-lived scoped access token (never logged or persisted by caller; zero refresh tokens returned)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [connectionId, consentRecordId, providerCode, accessToken, expiresAt, grantedScopes]
+                properties:
+                  connectionId: { type: string, format: uuid }
+                  consentRecordId: { type: string, format: uuid }
+                  providerCode: { type: string, enum: [INDMONEY_MCP] }
+                  accessToken: { type: string }
+                  expiresAt: { type: string, format: date-time }
+                  grantedScopes:
+                    type: array
+                    items: { type: string, enum: ["portfolio:read", "market:read"] }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /internal/v1/connections/{provider}/revoke:
+    post:
+      operationId: internalRevokeProviderConnection
+      tags: [ConsentTokenBroker]
+      summary: Trigger provider revocation from portfolio-service (PORT-08, MCP-07)
+      security: [{ BearerAuth: [], ServiceAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [USER_DISCONNECT, UPSTREAM_INVALID_GRANT] }
+      responses:
+        "200":
+          description: Connection revoked and token purged
+          content:
+            application/json:
+              schema: { $ref: './public-consent.v1.yaml#/components/schemas/RevocationResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+
+  /internal/v1/expenses/period-summary:
+    get:
+      operationId: internalExpensePeriodSummary
+      tags: [ExpenseInternal]
+      summary: Read-only 5-type period summary (called by analytics-service, ai-cfo-service)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Deterministic 5-type summary
+          content:
+            application/json:
+              schema: { $ref: './public-expense.v1.yaml#/components/schemas/ExpensePeriodSummaryResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/expenses/category-breakdown:
+    get:
+      operationId: internalExpenseCategoryBreakdown
+      tags: [ExpenseInternal]
+      summary: Read-only category breakdown (called by analytics-service, ai-cfo-service)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: txType
+          in: query
+          schema: { type: string, enum: [EXPENSE, INCOME], default: EXPENSE }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Category breakdown
+          content:
+            application/json:
+              schema: { $ref: './public-expense.v1.yaml#/components/schemas/ExpenseBreakdownResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/expenses/budget-status:
+    get:
+      operationId: internalBudgetStatus
+      tags: [ExpenseInternal]
+      summary: Read-only monthly budget utilization for AI CFO (AI-04, EXP-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: periodYm
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+      responses:
+        "200":
+          description: Budget utilization
+          content:
+            application/json:
+              schema: { $ref: './public-expense.v1.yaml#/components/schemas/BudgetStatusResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/expenses/transactions:
+    get:
+      operationId: internalBoundedTransactions
+      tags: [ExpenseInternal]
+      summary: Bounded read-only transaction retrieval (max 50 rows) for AI CFO (AI-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: categoryId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: txType
+          in: query
+          schema: { $ref: './public-expense.v1.yaml#/components/schemas/TransactionType' }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 15 }
+      responses:
+        "200":
+          description: Bounded transactions list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, truncated]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: './public-expense.v1.yaml#/components/schemas/TransactionDto' }
+                  truncated: { type: boolean }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/savings-rate:
+    get:
+      operationId: internalCalcSavingsRate
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic savings rate calculation (AI-11, BR-09, AC-17)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: reportingCurrency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic savings calculation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: './public-analytics.v1.yaml#/components/schemas/SavingsWidgetResponse' }
+                  - type: object
+                    required: [calculationRunId]
+                    properties:
+                      calculationRunId: { type: string, format: uuid }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/cash-flow:
+    get:
+      operationId: internalCalcCashFlow
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic cash flow calculation (AI-11, BR-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: reportingCurrency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic cash flow
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: './public-analytics.v1.yaml#/components/schemas/CashFlowWidgetResponse' }
+                  - type: object
+                    required: [calculationRunId]
+                    properties:
+                      calculationRunId: { type: string, format: uuid }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/period-comparison:
+    get:
+      operationId: internalCalcPeriodComparison
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic MoM spending comparison (AI-11, EXP-10)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: currentPeriodYm
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: baselinePeriodYm
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic comparison
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: './public-analytics.v1.yaml#/components/schemas/SpendingComparisonResponse' }
+                  - type: object
+                    required: [calculationRunId]
+                    properties:
+                      calculationRunId: { type: string, format: uuid }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/portfolio-allocation:
+    get:
+      operationId: internalCalcPortfolioAllocation
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic portfolio allocation percentages (AI-03, AI-11, PORT-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: groupBy
+          in: query
+          schema: { type: string, enum: [ASSET_CLASS, INSTRUMENT, SECTOR], default: ASSET_CLASS }
+        - name: reportingCurrency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic allocation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: './public-analytics.v1.yaml#/components/schemas/AllocationWidgetResponse' }
+                  - type: object
+                    required: [calculationRunId]
+                    properties:
+                      calculationRunId: { type: string, format: uuid }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/portfolio-returns:
+    get:
+      operationId: internalCalcPortfolioReturns
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic portfolio returns and unrealized P&L (AI-11, PORT-04, OQ-36)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: reportingCurrency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic portfolio returns
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [calculationRunId, dataStatus, currencyReturns, fxConversion, freshness]
+                properties:
+                  calculationRunId: { type: string, format: uuid }
+                  dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+                  currencyReturns:
+                    type: array
+                    items: { $ref: './public-portfolio.v1.yaml#/components/schemas/CurrencyPortfolioSummaryDto' }
+                  fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+                  freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/analytics/calculations/net-worth-components:
+    get:
+      operationId: internalCalcNetWorthComponents
+      tags: [AnalyticsCalculationsInternal]
+      summary: Deterministic net worth components with explicit PARTIAL completeness (DASH-07, BR-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: reportingCurrency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Audited deterministic net worth breakdown
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: './public-analytics.v1.yaml#/components/schemas/NetWorthResponse' }
+                  - type: object
+                    required: [calculationRunId]
+                    properties:
+                      calculationRunId: { type: string, format: uuid }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/portfolio/summary:
+    get:
+      operationId: internalPortfolioSummary
+      tags: [PortfolioInternal]
+      summary: Read-only portfolio summary for analytics-service and ai-cfo-service
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Portfolio summary or UNAVAILABLE
+          content:
+            application/json:
+              schema: { $ref: './public-portfolio.v1.yaml#/components/schemas/PortfolioSummaryResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/portfolio/holdings:
+    get:
+      operationId: internalPortfolioHoldings
+      tags: [PortfolioInternal]
+      summary: Bounded read-only holdings list (max 50) for analytics-service and ai-cfo-service
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: assetType
+          in: query
+          schema: { $ref: './public-portfolio.v1.yaml#/components/schemas/AssetType' }
+        - name: marketCode
+          in: query
+          schema: { type: string, enum: [IN, US, OTHER] }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Bounded holdings list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dataStatus, items, truncated, freshness]
+                properties:
+                  dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+                  items:
+                    type: array
+                    items: { $ref: './public-portfolio.v1.yaml#/components/schemas/HoldingDto' }
+                  truncated: { type: boolean }
+                  freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/portfolio/holdings/{holdingId}:
+    get:
+      operationId: internalHoldingDetail
+      tags: [PortfolioInternal]
+      summary: Read-only holding detail for ai-cfo-service
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: holdingId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Holding detail
+          content:
+            application/json:
+              schema: { $ref: './public-portfolio.v1.yaml#/components/schemas/HoldingDetailDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+
+  /internal/v1/portfolio/symbols:
+    get:
+      operationId: internalPortfolioSymbols
+      tags: [PortfolioInternal]
+      summary: Strictly minimized holding ticker symbols ONLY (zero balances/quantities) for news-service matching (NEWS-05)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Holding ticker symbols without financial balances
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [dataStatus, symbols]
+                properties:
+                  dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+                  symbols:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [canonicalSymbol, marketCode, instrumentName]
+                      properties:
+                        canonicalSymbol: { type: string }
+                        exchange: { type: [string, "null"] }
+                        isin: { type: [string, "null"] }
+                        marketCode: { type: string, enum: [IN, US, OTHER] }
+                        instrumentName: { type: string }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/portfolio/market-data/{instrumentId}:
+    get:
+      operationId: internalMarketData
+      tags: [PortfolioInternal]
+      summary: Read-only market quote with delayClass for ai-cfo-service (PORT-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: instrumentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Market data point
+          content:
+            application/json:
+              schema: { $ref: './public-portfolio.v1.yaml#/components/schemas/MarketDataPointDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+
+  /internal/v1/news/search:
+    get:
+      operationId: internalSearchNews
+      tags: [NewsInternal]
+      summary: Bounded attributed news search (max 10 items) for ai-cfo-service (AI-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: ticker
+          in: query
+          schema: { type: string, maxLength: 32 }
+        - name: region
+          in: query
+          schema: { type: string, enum: [IN, US, GLOBAL] }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 5 }
+      responses:
+        "200":
+          description: Bounded news search results
+          content:
+            application/json:
+              schema: { $ref: './public-news.v1.yaml#/components/schemas/NewsSearchResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/news/relevant:
+    get:
+      operationId: internalRelevantNews
+      tags: [NewsInternal]
+      summary: Bounded non-causal holding/watchlist matched news (max 10 items) for ai-cfo-service (AI-05, BR-11)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string, enum: [ALL, HOLDING_REF, WATCHLIST], default: ALL }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 5 }
+      responses:
+        "200":
+          description: Bounded relevant news
+          content:
+            application/json:
+              schema: { $ref: './public-news.v1.yaml#/components/schemas/RelevantNewsResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+
+  /internal/v1/news/articles/{articleId}:
+    get:
+      operationId: internalNewsArticleMetadata
+      tags: [NewsInternal]
+      summary: Attributed single article metadata for ai-cfo-service citation verification (AC-12)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Article metadata
+          content:
+            application/json:
+              schema: { $ref: './public-news.v1.yaml#/components/schemas/NewsArticleDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+    ServiceAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/ServiceAuth' }

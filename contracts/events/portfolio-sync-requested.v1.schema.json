@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/portfolio-sync-requested.v1.schema.json",
+  "title": "portfolio.sync.requested.v1",
+  "description": "Emitted and consumed asynchronously by portfolio-service sync workers to offload slow read-only external provider calls and rate-limit backoff (MCP-05, PORT-02).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "portfolio.sync.requested.v1" },
+        "producer": { "const": "portfolio-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connectionRefId",
+            "providerCode",
+            "triggerSource",
+            "requestedAt"
+          ],
+          "properties": {
+            "connectionRefId": { "type": "string", "format": "uuid" },
+            "providerCode": { "type": "string", "enum": ["INDMONEY_MCP"] },
+            "triggerSource": {
+              "type": "string",
+              "enum": [
+                "USER_MANUAL_REFRESH",
+                "INITIAL_CONNECT",
+                "SCHEDULED_SYNC"
+              ]
+            },
+            "requestedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

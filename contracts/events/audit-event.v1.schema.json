@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/audit-event.v1.schema.json",
+  "title": "audit.event.v1",
+  "description": "Immutable redacted compliance and security audit event consumed by consent-service (A-MCS-07, A-SEC-10).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "audit.event.v1" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "actorType",
+            "action",
+            "resourceType",
+            "resourceId",
+            "outcome",
+            "redactedMetadata"
+          ],
+          "properties": {
+            "actorType": {
+              "type": "string",
+              "enum": ["USER", "SYSTEM", "EXTERNAL_WEBHOOK"]
+            },
+            "action": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[A-Z0-9_]+$"
+            },
+            "resourceType": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "resourceId": {
+              "type": ["string", "null"],
+              "maxLength": 128
+            },
+            "outcome": {
+              "type": "string",
+              "enum": ["SUCCESS", "DENIED", "FAILURE"]
+            },
+            "redactedMetadata": {
+              "type": "object",
+              "description": "Scrubbed non-secret key/value attributes (zero passwords, tokens, API keys, or raw balances)."
+            }
+          }
+        }
+      }
+    }
+  ]
+}

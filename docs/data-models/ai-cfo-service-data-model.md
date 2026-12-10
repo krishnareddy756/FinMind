@@ -27,6 +27,9 @@
 4. **`AiSafetyAudit` (Immutable Entity: `ai_safety_audits`):**
    - Records every prompt-injection guard check, directive buy/sell advice policy block (`BR-13`), secret-pattern block (`AC-15`), tool allowlist denial (`AI-16`), and schema fallback (`A-ERR-10`) for security observability and AI quality evaluation (`A-AIQ-01`–`04`, `OQ-44`).
 
+5. **`AiUserPreferences` (Entity: `ai_user_preferences` — Reconciled `PF-03` / `DMD-015`):**
+   - Stores per-user global AI memory opt-in/opt-out (`memory_enabled`) and default conversation history persistence preference (`default_history_enabled`) backing `GET/PATCH /api/v1/ai/memory/settings` (`A-MEM-04`, `AC-14`, `OQ-43`).
+
 ### Non-Duplication Rule
 - `ai_cfo_db` **never** replicates `transactions` (`expense_db`), `holding_snapshots` (`portfolio_db`), `encrypted_token_secrets` (`consent_audit_db`), or raw `news_articles` (`news_db`). Citations reference only article URL, publisher, headline, and publication timestamp (`AC-12`).
 
@@ -149,6 +152,15 @@ erDiagram
         timestamptz created_at
     }
 
+    ai_user_preferences {
+        uuid user_id PK
+        boolean memory_enabled
+        boolean default_history_enabled
+        bigint version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
     outbox_events {
         uuid id PK
         varchar event_type
@@ -211,6 +223,7 @@ erDiagram
 ### 3.5 `model_usage_records` & `ai_safety_audits` *(Immutable Append-Only)*
 - **`model_usage_records`:** `id UUID PK`, `user_id UUID NOT NULL`, `conversation_id UUID NULL FK → conversations(id) ON DELETE SET NULL`, `message_id UUID NULL FK → chat_messages(id) ON DELETE SET NULL`, `provider_code VARCHAR(32) NOT NULL DEFAULT 'GOOGLE_GEMINI'`, `model_id VARCHAR(64) NOT NULL`, `billing_tier VARCHAR(24) NOT NULL CHECK (IN ('PAID_TIER','DEV_SYNTHETIC'))`, `prompt_tokens INT NOT NULL CHECK (prompt_tokens >= 0)`, `completion_tokens INT NOT NULL CHECK (completion_tokens >= 0)`, `total_tokens INT NOT NULL CHECK (total_tokens >= 0)`, `latency_ms INT NOT NULL CHECK (latency_ms >= 0)`, `estimated_cost_usd NUMERIC(12,6) NULL`, `http_status INT NOT NULL`, `correlation_id UUID NOT NULL`, `created_at TIMESTAMPTZ NOT NULL`.
 - **`ai_safety_audits`:** `id UUID PK`, `user_id UUID NOT NULL`, `message_id UUID NULL FK → chat_messages(id) ON DELETE SET NULL`, `check_type VARCHAR(40) NOT NULL CHECK (IN ('PROMPT_INJECTION_GUARD','OUTPUT_ADVICE_POLICY','SECRET_LEAK_GUARD','TOOL_ALLOWLIST_GUARD','SCHEMA_VALIDATION'))`, `outcome VARCHAR(24) NOT NULL CHECK (IN ('PASSED','BLOCKED_FALLBACK','FLAGGED'))`, `violation_codes_json JSONB NOT NULL DEFAULT '[]'::jsonb`, `prompt_version VARCHAR(32) NULL`, `model_id VARCHAR(64) NULL`, `correlation_id UUID NOT NULL`, `created_at TIMESTAMPTZ NOT NULL`.
+- **`ai_user_preferences` *(Reconciled `PF-03` / `DMD-015` — Proposed for PO confirmation alongside `OQ-43`)*:** `user_id UUID PK`, `memory_enabled BOOLEAN NOT NULL DEFAULT TRUE`, `default_history_enabled BOOLEAN NOT NULL DEFAULT TRUE`, `version BIGINT NOT NULL DEFAULT 0`, `created_at / updated_at TIMESTAMPTZ NOT NULL`. Backing `GET/PATCH /api/v1/ai/memory/settings` (`A-MEM-04`, `AC-14`).
 - **Messaging tables:** `outbox_events`, `processed_events`.
 
 ---
@@ -227,5 +240,5 @@ erDiagram
 | `idx_safety_audits_outcome_time` | `(outcome, created_at DESC)` | Security & AI quality evaluation sampling (`A-AIQ-04`, `OQ-44`). |
 
 - **Partitioning Trigger:** Unpartitioned in MVP; add monthly range partitioning on `chat_messages.created_at`, `ai_tool_executions.created_at`, and `model_usage_records.created_at` once table sizes exceed `50M` rows.
-- **Account Deletion (`IAM-06`, `AC-14`):** Hard-deletes `conversations`, `chat_messages`, `ai_tool_executions`, `financial_memories`, and `memory_consent_logs` for `user_id`; anonymizes `user_id` on `model_usage_records` / `ai_safety_audits` if aggregate billing/security retention is required (`OQ-21`, `OQ-22`).
+- **Account Deletion (`IAM-06`, `AC-14`):** Hard-deletes `conversations`, `chat_messages`, `ai_tool_executions`, `financial_memories`, `memory_consent_logs`, and `ai_user_preferences` for `user_id`; anonymizes `user_id` on `model_usage_records` / `ai_safety_audits` if aggregate billing/security retention is required (`OQ-21`, `OQ-22`).
 - **Unresolved Decisions:** `OQ-13` (exact Gemini model), `OQ-22` (chat/memory retention), `OQ-42` (memory approval UX), `OQ-43` (conversation opt-out & tool-output retention), `OQ-44` (AI quality exit thresholds), `OQ-45` (per-user limits & cost budget), `OQ-46` (legal advice boundary), `OQ-48` (streaming & feedback UI).

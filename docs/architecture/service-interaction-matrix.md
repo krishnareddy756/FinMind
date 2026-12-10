@@ -72,8 +72,8 @@ flowchart LR
     CON -.->|"AMQP: consent-revoked/granted · consumes audit"| RMQ
     EXP -.->|"AMQP: tx-changed, audit, data-rights"| RMQ
     PORT -.->|"AMQP: snapshot-updated, sync-req, audit, data-rights"| RMQ
-    ANA -.->|"AMQP: consumes tx/snapshot/revoked/deletion"| RMQ
-    NEWS -.->|"AMQP: audit, consumes deletion/export"| RMQ
+    ANA -.->|"AMQP: consumes tx/snapshot/revoked/deletion/export · publishes datarights"| RMQ
+    NEWS -.->|"AMQP: audit · consumes revoked/deletion/export · publishes datarights"| RMQ
     AI -.->|"AMQP: audit, consumes deletion/export"| RMQ
 
     ID ==>|"HTTPS OIDC"| GOAUTH
@@ -117,16 +117,16 @@ Cross-service reactions flowing upward or sideways (e.g., `consent.revoked.v1` �
 
 ## 3. Asynchronous RabbitMQ Interaction Matrix
 
-Only **six justified asynchronous workflows** use RabbitMQ (`DEC-03`). All synchronous user queries remain REST.
+Only **six canonical asynchronous workflows** (`10` mandatory versioned events + `1` conditional `identity.session.revoked.v1`, reconciled in `PF-05` — see [rabbitmq-event-catalog.md](../api-contracts/rabbitmq-event-catalog.md)) use RabbitMQ (`DEC-03`). All synchronous user queries remain REST.
 
-| Routing Key / Event | Producer | Consumer(s) | Justification for Asynchronous RabbitMQ | Idempotency & Ordering |
+| Workflow & Routing Key(s) | Producer | Consumer(s) | Justification for Asynchronous RabbitMQ | Idempotency & Ordering |
 |---|---|---|---|---|
-| `audit.event.v1` | All 7 domain services | `consent-service` (Audit Store) | Decouples high-volume compliance audit writes (`A-MCS-07`) from user request latency; guarantees durable delivery if audit store restarts. | Deduplicated by `eventId` (UUID); append-only. |
-| `consent.revoked.v1` | `consent-service` | `portfolio-service`, `analytics-service` | Fan-out cleanup across services when a user disconnects a provider (`PORT-08`, `MCP-07`, `OQ-38`) without coupling `consent-service` synchronously to downstream consumers. | Idempotent by `(userId, provider, consentVersion)`. |
-| `expense.transactions.changed.v1` | `expense-service` | `analytics-service` | Triggers asynchronous invalidation/refresh of precomputed dashboard read projections & Redis caches after manual edits or bulk CSV commits without slowing CRUD/import commits. | Idempotent recompute by `(userId, period)`; out-of-order safe via event timestamp/version. |
-| `portfolio.snapshot.updated.v1` | `portfolio-service` | `analytics-service` | Updates dashboard portfolio & net-worth read projections asynchronously after a background or manual portfolio sync completes. | Idempotent upsert by `(userId, provider, snapshotTimestamp)`. |
-| `portfolio.sync.requested.v1` | `portfolio-service` (or `consent-service` on `consent.granted.v1`) | `portfolio-service` (sync worker) | Offloads multi-tool external MCP network calls & rate-limit backoff (`MCP-05`) off HTTP request threads. | Idempotent coalescing by `(userId, provider)` with Redis/DB in-flight lock. |
-| `identity.user.deletion-requested.v1` & `identity.user.export-requested.v1` (+ `datarights.service-*.completed.v1`) | `identity-service` ↔ all data-owning services | `consent-service`, `expense-service`, `analytics-service`, `portfolio-service`, `news-service`, `ai-cfo-service` → status replies to `identity-service` | Long-running multi-service saga (`IAM-06`) spanning 7 separate PostgreSQL databases (`DEC-05`); requires durable retries, completion tracking, and auditable proof without blocking an HTTP request. | Strictly idempotent by `requestId` (`UUID`); every service tracks processed `requestId`. |
+| **1. Audit Ingestion:** `audit.event.v1` | All 7 domain services | `consent-service` (Audit Store) | Decouples high-volume compliance audit writes (`A-MCS-07`) from user request latency; guarantees durable delivery if audit store restarts. | Deduplicated by `eventId` (UUID); append-only. |
+| **2. Consent Grant & Revocation Cleanup:** `consent.granted.v1`, `consent.revoked.v1` | `consent-service` | `portfolio-service` (both), `analytics-service` & `news-service` (`consent.revoked.v1` — `PF-01`) | Triggers initial sync on grant and fan-out cleanup (halt sync, flush caches, clear `HOLDING_REF` news matches) on disconnect (`PORT-08`, `MCP-07`, `OQ-38`). | Idempotent by `eventId` & `(userId, provider, consentVersion)`. |
+| **3. Dashboard Projection Refresh:** `expense.transactions.changed.v1`, `portfolio.snapshot.updated.v1` | `expense-service`, `portfolio-service` | `analytics-service` | Triggers asynchronous invalidation/refresh of precomputed dashboard read projections & Redis caches after expense CRUD/CSV commits or portfolio syncs. | Idempotent recompute by `(userId, affectedPeriodsYm)` / `(userId, snapshotId)`. |
+| **4. Portfolio Background Sync:** `portfolio.sync.requested.v1` | `portfolio-service` | `portfolio-service` (sync worker) | Offloads multi-tool external MCP network calls & rate-limit backoff (`MCP-05`) off HTTP request threads. | Idempotent coalescing by `(userId, provider)` with Redis in-flight lock. |
+| **5. Account Data Export (`IAM-06`):** `identity.user.export-requested.v1` & `datarights.service-export.completed.v1` | `identity-service` ↔ all 6 downstream services *(incl. `analytics-service` — `PF-02`)* | `consent`, `expense`, `analytics`, `portfolio`, `news`, `ai-cfo` → replies to `identity-service` | Long-running multi-service export saga spanning 7 PostgreSQL databases (`DEC-05`, `OQ-20`). | Strictly idempotent by `requestId` (`UUID`) and `eventId`. |
+| **6. Account Deletion (`IAM-06`):** `identity.user.deletion-requested.v1` & `datarights.service-deletion.completed.v1` | `identity-service` ↔ all 6 downstream services | `consent`, `expense`, `analytics`, `portfolio`, `news`, `ai-cfo` → replies to `identity-service` | Auditable multi-service account purge saga (`OQ-21`, `OQ-22`) with durable retries and verifiable per-service completion receipts. | Strictly idempotent by `requestId` (`UUID`) and `eventId`. |
 
 ---
 

@@ -29,15 +29,18 @@
    - Stores redacted security, consent, transaction-mutation, MCP-invocation, and data-rights audit events ingested asynchronously from all 7 services via RabbitMQ (`A-MCS-07`).
    - **Invariant:** Strictly append-only (`REVOKE UPDATE, DELETE` at PostgreSQL DB-role level); payloads are scrubbed of tokens, passwords, and sensitive financial values before insert (`A-SEC-10`, `AC-15`).
 
----
+4. **`OAuthAuthState` (Ephemeral PKCE Entity: `oauth_auth_states` — Reconciled `PF-04` / `DMD-016`):**
+   - Stores short-lived (~10 min TTL), single-use OAuth 2.1 PKCE `state_hash` (SHA-256) and KMS envelope-encrypted `code_verifier` bound strictly to `(user_id, consent_record_id, provider_code)` between `/connections/{provider}/initiate` and `/callback` (`PORT-01`, `MCP-02`). Keeps `consent-service` 100% Redis-free (`ADR-005`) while eliminating plaintext verifier storage.
 
-## 2. Entity-Relationship Diagram
+---
 
 ```mermaid
 erDiagram
     consent_records ||--o{ consent_history : "records immutable trail"
     consent_records ||--o| external_connections : "authorizes"
     external_connections ||--o| encrypted_token_secrets : "protects via KMS"
+
+    consent_records ||--o{ oauth_auth_states : "binds ephemeral PKCE"
 
     consent_records {
         uuid id PK
@@ -112,6 +115,21 @@ erDiagram
         uuid correlation_id
         jsonb redacted_metadata
         timestamptz occurred_at
+        timestamptz created_at
+    }
+
+    oauth_auth_states {
+        char_64 state_hash PK
+        uuid user_id
+        uuid consent_record_id FK
+        varchar provider_code
+        varchar kms_key_id
+        bytea encrypted_dek
+        bytea encrypted_code_verifier
+        bytea code_verifier_iv
+        varchar return_path
+        timestamptz expires_at
+        timestamptz consumed_at
         timestamptz created_at
     }
 
@@ -210,6 +228,9 @@ erDiagram
 | `redacted_metadata` | `JSONB` | `NOT NULL DEFAULT '{}'::jsonb` | Strictly scrubbed of secrets, tokens, passwords, and raw financial amounts (`A-SEC-10`, `AC-15`). |
 | `occurred_at` | `TIMESTAMPTZ` | `NOT NULL` | UTC event origin timestamp. |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | UTC ingestion timestamp. |
+
+### 3.6 `oauth_auth_states` *(Ephemeral Single-Use PKCE Store — Reconciled `PF-04` / `DMD-016`)*
+- `state_hash CHAR(64) PK` (SHA-256 of opaque `state`), `user_id UUID NOT NULL`, `consent_record_id UUID NOT NULL FK → consent_records(id) ON DELETE CASCADE`, `provider_code VARCHAR(48) NOT NULL`, `kms_key_id VARCHAR(256) NOT NULL`, `encrypted_dek BYTEA NOT NULL`, `encrypted_code_verifier BYTEA NOT NULL` (AES-256-GCM ciphertext), `code_verifier_iv BYTEA NOT NULL CHECK (octet_length(code_verifier_iv) = 12)`, `return_path VARCHAR(128) NULL`, `expires_at TIMESTAMPTZ NOT NULL` (10 min TTL), `consumed_at TIMESTAMPTZ NULL`, `created_at TIMESTAMPTZ NOT NULL`. Pruned hourly once expired/consumed; hard-deleted on `IAM-06`.
 
 - **Messaging tables:** `outbox_events`, `processed_events` (per [data-modeling-standards.md §4](data-modeling-standards.md#4-standard-messaging-reliability-tables-every-stateful-microservice)).
 

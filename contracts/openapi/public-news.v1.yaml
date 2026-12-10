@@ -1,0 +1,404 @@
+openapi: 3.1.0
+info:
+  title: FinMind Financial News, Watchlist & Bookmarks Public API
+  version: 1.0.0
+  summary: Attributed India & US financial news metadata, search, non-causal holding/watchlist relevance matching (BR-11), watchlists, and private bookmarks (GATED DEC-15).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: News
+  - name: Watchlist
+  - name: Bookmarks
+
+paths:
+  /api/v1/news:
+    get:
+      operationId: getNewsFeed
+      tags: [News]
+      summary: Cursor-paginated India and US attributed financial news feed (NEWS-01, NEWS-02, NEWS-06, NEWS-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: region
+          in: query
+          schema: { type: string, enum: [IN, US, GLOBAL] }
+        - name: market
+          in: query
+          schema: { type: string, enum: [NSE, BSE, NYSE, NASDAQ] }
+        - name: topic
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: deduplicateClusters
+          in: query
+          schema: { type: boolean, default: true }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Attributed news feed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewsFeedResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/news/search:
+    get:
+      operationId: searchNews
+      tags: [News]
+      summary: Search news by company, ticker, sector, topic, or free text with transparent matching (NEWS-03, NEWS-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: ticker
+          in: query
+          schema: { type: string, maxLength: 32 }
+        - name: company
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: sector
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: topic
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: region
+          in: query
+          schema: { type: string, enum: [IN, US, GLOBAL] }
+        - name: market
+          in: query
+          schema: { type: string, enum: [NSE, BSE, NYSE, NASDAQ] }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: News search results
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewsSearchResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/news/relevant:
+    get:
+      operationId: getRelevantNews
+      tags: [News]
+      summary: Explainable non-causal news relevant to holdings and watchlist (NEWS-05, BR-11, AC-10)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string, enum: [ALL, HOLDING_REF, WATCHLIST], default: ALL }
+        - name: region
+          in: query
+          schema: { type: string, enum: [IN, US, GLOBAL] }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Matched relevant news
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RelevantNewsResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/news/bookmarks:
+    get:
+      operationId: listBookmarks
+      tags: [Bookmarks]
+      summary: List user's private bookmarked articles (NEWS-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Bookmarked articles page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BookmarkedArticleDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: createBookmark
+      tags: [Bookmarks]
+      summary: Privately bookmark an article (NEWS-09)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [articleId]
+              properties:
+                articleId: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Bookmark saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookmarkedArticleDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/news/bookmarks/{articleId}:
+    delete:
+      operationId: deleteBookmark
+      tags: [Bookmarks]
+      summary: Remove a private article bookmark (NEWS-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Bookmark removed }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/news/{articleId}:
+    get:
+      operationId: getNewsArticle
+      tags: [News]
+      summary: Get single attributed article metadata and entities (NEWS-02)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Article metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewsArticleDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/watchlist:
+    get:
+      operationId: listWatchlist
+      tags: [Watchlist]
+      summary: List authenticated user's private watchlist symbols (NEWS-04)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Watchlist items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WatchlistItemDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: addWatchlistItem
+      tags: [Watchlist]
+      summary: Add symbol to private watchlist (NEWS-04)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [canonicalSymbol, marketCode, displayLabel]
+              properties:
+                canonicalSymbol: { type: string, minLength: 1, maxLength: 64 }
+                exchange: { type: [string, "null"], maxLength: 24 }
+                marketCode: { type: string, enum: [IN, US, GLOBAL] }
+                displayLabel: { type: string, minLength: 1, maxLength: 160 }
+      responses:
+        "201":
+          description: Watchlist item created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WatchlistItemDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/watchlist/{watchlistItemId}:
+    delete:
+      operationId: removeWatchlistItem
+      tags: [Watchlist]
+      summary: Remove symbol from private watchlist (NEWS-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: watchlistItemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Watchlist item removed }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    ArticleEntityDto:
+      type: object
+      additionalProperties: false
+      required: [canonicalSymbol, entityName]
+      properties:
+        canonicalSymbol: { type: string }
+        exchange: { type: [string, "null"] }
+        countryCode: { type: [string, "null"], pattern: '^[A-Z]{2}$' }
+        entityName: { type: string }
+        industry: { type: [string, "null"] }
+        matchScore: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+    NewsArticleDto:
+      type: object
+      additionalProperties: false
+      required: [id, headline, publisherName, sourceUrl, regionCode, publishedAt, ingestedAt, recencyLabel, isUntrustedExternal, entities]
+      properties:
+        id: { type: string, format: uuid }
+        headline: { type: string, maxLength: 500 }
+        publisherName: { type: string, maxLength: 160 }
+        summarySnippet: { type: [string, "null"], maxLength: 1000 }
+        sourceUrl: { type: string, format: uri, maxLength: 1024 }
+        regionCode: { type: string, enum: [IN, US, GLOBAL] }
+        marketCode: { type: [string, "null"] }
+        primaryTopic: { type: [string, "null"] }
+        clusterKey: { type: [string, "null"] }
+        publishedAt: { type: string, format: date-time }
+        eventAt: { type: [string, "null"], format: date-time }
+        ingestedAt: { type: string, format: date-time }
+        recencyLabel: { type: string, enum: [RECENT, STANDARD, ARCHIVED] }
+        isUntrustedExternal: { type: boolean, const: true }
+        isBookmarked: { type: boolean }
+        entities:
+          type: array
+          items: { $ref: '#/components/schemas/ArticleEntityDto' }
+    NewsFeedResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, providerGateStatus, items, page, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        providerGateStatus: { $ref: './common-components.v1.yaml#/components/schemas/ProviderGateStatus' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/NewsArticleDto' }
+        page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    NewsSearchResponse:
+      allOf:
+        - { $ref: '#/components/schemas/NewsFeedResponse' }
+        - type: object
+          required: [matchingExplanation]
+          properties:
+            matchingExplanation:
+              type: object
+              required: [normalizedSymbols, providerSearchUsed]
+              properties:
+                normalizedSymbols:
+                  type: array
+                  items: { type: string }
+                matchedAliases:
+                  type: array
+                  items: { type: string }
+                providerSearchUsed: { type: boolean }
+    RelevantNewsItemDto:
+      type: object
+      additionalProperties: false
+      required: [article, matchSource, matchedSymbol, matchReason, causalClaim, matchedAt]
+      properties:
+        article: { $ref: '#/components/schemas/NewsArticleDto' }
+        matchSource: { type: string, enum: [HOLDING_REF, WATCHLIST] }
+        matchedSymbol: { type: string }
+        matchReason: { type: string, minLength: 1, maxLength: 300 }
+        confidenceScore: { type: [string, "null"], pattern: '^0\.\d{1,4}|1\.0{1,4}$' }
+        causalClaim: { type: boolean, const: false }
+        matchedAt: { type: string, format: date-time }
+    RelevantNewsResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, portfolioMatchingStatus, watchlistCount, items, page, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        portfolioMatchingStatus: { type: string, enum: [AVAILABLE, UNAVAILABLE, DISCONNECTED] }
+        watchlistCount: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RelevantNewsItemDto' }
+        page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    WatchlistItemDto:
+      type: object
+      additionalProperties: false
+      required: [id, canonicalSymbol, marketCode, displayLabel, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        canonicalSymbol: { type: string }
+        exchange: { type: [string, "null"] }
+        marketCode: { type: string, enum: [IN, US, GLOBAL] }
+        displayLabel: { type: string }
+        createdAt: { type: string, format: date-time }
+    BookmarkedArticleDto:
+      type: object
+      additionalProperties: false
+      required: [bookmarkId, bookmarkedAt, article]
+      properties:
+        bookmarkId: { type: string, format: uuid }
+        bookmarkedAt: { type: string, format: date-time }
+        article: { $ref: '#/components/schemas/NewsArticleDto' }

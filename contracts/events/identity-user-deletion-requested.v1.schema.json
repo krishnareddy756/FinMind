@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/identity-user-deletion-requested.v1.schema.json",
+  "title": "identity.user.deletion-requested.v1",
+  "description": "Emitted by identity-service to initiate the IAM-06 multi-service account deletion saga across all 6 downstream microservices (OQ-21, OQ-22).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "identity.user.deletion-requested.v1" },
+        "producer": { "const": "identity-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requestId",
+            "deletionMode",
+            "gracePeriodEndsAt",
+            "requestedAt"
+          ],
+          "properties": {
+            "requestId": { "type": "string", "format": "uuid" },
+            "deletionMode": {
+              "type": "string",
+              "enum": [
+                "IMMEDIATE_HARD_PURGE",
+                "GRACE_PERIOD_LOCK_THEN_PURGE"
+              ]
+            },
+            "gracePeriodEndsAt": { "type": ["string", "null"], "format": "date-time" },
+            "requestedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/portfolio-snapshot-updated.v1.schema.json",
+  "title": "portfolio.snapshot.updated.v1",
+  "description": "Emitted by portfolio-service after persisting an append-only portfolio snapshot; consumed by analytics-service to refresh dashboard portfolio and net-worth projections (DASH-02, DASH-07).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "portfolio.snapshot.updated.v1" },
+        "producer": { "const": "portfolio-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "snapshotId",
+            "connectionRefId",
+            "providerCode",
+            "freshnessStatus",
+            "partialPayload",
+            "currenciesUpdated",
+            "valuationAt",
+            "retrievedAt"
+          ],
+          "properties": {
+            "snapshotId": { "type": "string", "format": "uuid" },
+            "connectionRefId": { "type": "string", "format": "uuid" },
+            "providerCode": { "type": "string", "enum": ["INDMONEY_MCP"] },
+            "freshnessStatus": { "type": "string", "enum": ["FRESH", "STALE", "PARTIAL"] },
+            "partialPayload": { "type": "boolean" },
+            "currenciesUpdated": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "valuationAt": { "type": ["string", "null"], "format": "date-time" },
+            "retrievedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

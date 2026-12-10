@@ -1,0 +1,971 @@
+openapi: 3.1.0
+info:
+  title: FinMind Expense, Category, Budget & Import Public API
+  version: 1.0.0
+  summary: Manual 5-type transaction ledger (DEC-13), categories, informational budgets, two-step CSV/Excel import pipeline (BR-07/08), and deterministic summaries (BR-16 isolated).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: Transactions
+  - name: ExpenseSummaries
+  - name: Categories
+  - name: Budgets
+  - name: Imports
+
+paths:
+  /api/v1/transactions:
+    post:
+      operationId: createTransaction
+      tags: [Transactions]
+      summary: Create manual transaction across 5 DEC-13 types (EXP-01)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/OptionalIdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTransactionRequest' }
+      responses:
+        "201":
+          description: Transaction created
+          headers:
+            ETag: { $ref: './common-components.v1.yaml#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    get:
+      operationId: listTransactions
+      tags: [Transactions]
+      summary: Cursor-paginated, filtered transaction history (EXP-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: categoryId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: txType
+          in: query
+          schema: { $ref: '#/components/schemas/TransactionType' }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        - name: sourceType
+          in: query
+          schema: { type: string, enum: [MANUAL, CSV_IMPORT, EXCEL_IMPORT] }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: sort
+          in: query
+          schema: { type: string, enum: ["transactionDate:desc", "transactionDate:asc", "amount:desc", "amount:asc"], default: "transactionDate:desc" }
+        - $ref: './common-components.v1.yaml#/components/parameters/LimitParam'
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Transaction page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TransactionDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/transactions/export:
+    get:
+      operationId: exportTransactions
+      tags: [Transactions]
+      summary: Export authenticated user's transactions in CSV or JSON (EXP-12)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [CSV, JSON], default: CSV }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: categoryId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: txType
+          in: query
+          schema: { $ref: '#/components/schemas/TransactionType' }
+      responses:
+        "200":
+          description: Exported transactions file
+          content:
+            text/csv:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TransactionDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/transactions/{transactionId}:
+    get:
+      operationId: getTransaction
+      tags: [Transactions]
+      summary: Get single transaction (EXP-02)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Transaction detail
+          headers:
+            ETag: { $ref: './common-components.v1.yaml#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateTransaction
+      tags: [Transactions]
+      summary: Update transaction with optimistic locking (EXP-02)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTransactionRequest' }
+      responses:
+        "200":
+          description: Transaction updated
+          headers:
+            ETag: { $ref: './common-components.v1.yaml#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteTransaction
+      tags: [Transactions]
+      summary: Soft-delete transaction and emit audit event (EXP-02)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Transaction soft-deleted }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/expenses/summary:
+    get:
+      operationId: getExpensePeriodSummary
+      tags: [ExpenseSummaries]
+      summary: Deterministic 5-type period cash-flow summary grouped by currency (EXP-08)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: periodYm
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Deterministic period totals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpensePeriodSummaryResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/expenses/breakdown:
+    get:
+      operationId: getExpenseCategoryBreakdown
+      tags: [ExpenseSummaries]
+      summary: Deterministic spending or income breakdown by category (EXP-10)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: periodYm
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: txType
+          in: query
+          schema: { type: string, enum: [EXPENSE, INCOME], default: EXPENSE }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Category breakdown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseBreakdownResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/categories:
+    get:
+      operationId: listCategories
+      tags: [Categories]
+      summary: List system default and custom user categories (EXP-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: categoryType
+          in: query
+          schema: { $ref: '#/components/schemas/CategoryType' }
+        - name: includeInactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Category list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CategoryDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: createCategory
+      tags: [Categories]
+      summary: Create custom category (EXP-03)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, categoryType]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                categoryType: { $ref: '#/components/schemas/CategoryType' }
+      responses:
+        "201":
+          description: Category created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/categories/{categoryId}:
+    patch:
+      operationId: updateCategory
+      tags: [Categories]
+      summary: Rename or deactivate custom category (EXP-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                isActive: { type: boolean }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Category updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteCategory
+      tags: [Categories]
+      summary: Delete custom category without cascading transaction deletion (EXP-03, OQ-27)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: reassignToCategoryId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Category deleted }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/budgets:
+    get:
+      operationId: listBudgets
+      tags: [Budgets]
+      summary: List user's monthly informational budgets (EXP-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: periodYm
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+      responses:
+        "200":
+          description: Budget list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BudgetDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: createBudget
+      tags: [Budgets]
+      summary: Create monthly category or overall spending budget (EXP-09)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBudgetRequest' }
+      responses:
+        "201":
+          description: Budget created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/budgets/status:
+    get:
+      operationId: getBudgetStatus
+      tags: [Budgets]
+      summary: Compute deterministic monthly budget utilization (EXP-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: periodYm
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+      responses:
+        "200":
+          description: Budget utilization status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetStatusResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/budgets/{budgetId}:
+    patch:
+      operationId: updateBudget
+      tags: [Budgets]
+      summary: Update budget limit or rollover flag (EXP-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                limitAmount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+                rolloverEnabled: { type: boolean }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Budget updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteBudget
+      tags: [Budgets]
+      summary: Soft-delete budget (EXP-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Budget deleted }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports:
+    post:
+      operationId: uploadImportFile
+      tags: [Imports]
+      summary: Upload CSV or XLSX file for two-step preview import; writes zero transactions (EXP-04, EXP-05, BR-07)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+      responses:
+        "201":
+          description: Import batch uploaded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportBatchDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "413":
+          description: File exceeds size or row limit (OQ-29)
+          content:
+            application/problem+json:
+              schema: { $ref: './common-components.v1.yaml#/components/schemas/ProblemDetail' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    get:
+      operationId: listImportBatches
+      tags: [Imports]
+      summary: List user's import batch history (EXP-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/LimitParam'
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Import batches page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ImportBatchDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports/{importId}:
+    get:
+      operationId: getImportBatch
+      tags: [Imports]
+      summary: Retrieve import batch status and row counts (EXP-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Import batch metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportBatchDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports/{importId}/mapping:
+    put:
+      operationId: configureImportMapping
+      tags: [Imports]
+      summary: Apply column mapping, validate rows, and run duplicate detection into preview staging (EXP-04, EXP-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImportMappingRequest' }
+      responses:
+        "200":
+          description: Batch validated and ready for preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportBatchDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports/{importId}/preview:
+    get:
+      operationId: getImportPreview
+      tags: [Imports]
+      summary: Inspect accepted, rejected, and duplicate-candidate staged rows before commit (EXP-04, BR-07, BR-08)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: rowStatus
+          in: query
+          schema: { type: string, enum: [ACCEPTED, REJECTED, DUPLICATE_CANDIDATE] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Staged preview rows
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportPreviewResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports/{importId}/commit:
+    post:
+      operationId: commitImportBatch
+      tags: [Imports]
+      summary: Explicitly confirm and idempotently commit accepted and resolved rows to ledger (EXP-04, BR-07, BR-08, AC-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImportCommitRequest' }
+      responses:
+        "200":
+          description: Import batch committed atomically
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportCommitResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/imports/{importId}/rejections:
+    get:
+      operationId: downloadImportRejections
+      tags: [Imports]
+      summary: Download field-level validation error report for rejected import rows (A-IMP-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: format
+          in: query
+          schema: { type: string, enum: [CSV, JSON], default: CSV }
+      responses:
+        "200":
+          description: Rejection report
+          content:
+            text/csv:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ImportValidationErrorDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    TransactionType:
+      type: string
+      enum: [INCOME, EXPENSE, TRANSFER, REFUND, INVESTMENT_CONTRIBUTION]
+      description: Approved 5-type financial taxonomy (DEC-13, DMD-008).
+    CategoryType:
+      type: string
+      enum: [EXPENSE, INCOME, TRANSFER, INVESTMENT, GENERAL]
+    CreateTransactionRequest:
+      type: object
+      additionalProperties: false
+      required: [txType, amount, transactionDate, categoryId]
+      properties:
+        txType: { $ref: '#/components/schemas/TransactionType' }
+        amount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        transactionDate: { type: string, format: date }
+        categoryId: { type: string, format: uuid }
+        merchant: { type: [string, "null"], maxLength: 160 }
+        note: { type: [string, "null"], maxLength: 500 }
+        relatedTransactionId: { type: [string, "null"], format: uuid }
+        investmentSymbolRef: { type: [string, "null"], maxLength: 64 }
+    UpdateTransactionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        txType: { $ref: '#/components/schemas/TransactionType' }
+        amount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        transactionDate: { type: string, format: date }
+        categoryId: { type: string, format: uuid }
+        merchant: { type: [string, "null"], maxLength: 160 }
+        note: { type: [string, "null"], maxLength: 500 }
+        relatedTransactionId: { type: [string, "null"], format: uuid }
+        investmentSymbolRef: { type: [string, "null"], maxLength: 64 }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    TransactionDto:
+      type: object
+      additionalProperties: false
+      required: [id, txType, amount, currency, transactionDate, categoryId, sourceType, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        txType: { $ref: '#/components/schemas/TransactionType' }
+        amount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        transactionDate: { type: string, format: date }
+        categoryId: { type: string, format: uuid }
+        categoryName: { type: string }
+        merchant: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        sourceType: { type: string, enum: [MANUAL, CSV_IMPORT, EXCEL_IMPORT, AUTO_AGGREGATOR] }
+        importBatchId: { type: [string, "null"], format: uuid }
+        relatedTransactionId: { type: [string, "null"], format: uuid }
+        investmentSymbolRef: { type: [string, "null"] }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CategoryDto:
+      type: object
+      additionalProperties: false
+      required: [id, name, categoryType, isSystem, isActive, version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        categoryType: { $ref: '#/components/schemas/CategoryType' }
+        isSystem: { type: boolean }
+        isActive: { type: boolean }
+        version: { type: integer, format: int64, minimum: 0 }
+    CreateBudgetRequest:
+      type: object
+      additionalProperties: false
+      required: [periodYm, limitAmount]
+      properties:
+        categoryId: { type: [string, "null"], format: uuid }
+        periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        limitAmount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        rolloverEnabled: { type: boolean, default: false }
+    BudgetDto:
+      type: object
+      additionalProperties: false
+      required: [id, periodYm, limitAmount, currency, rolloverEnabled, version]
+      properties:
+        id: { type: string, format: uuid }
+        categoryId: { type: [string, "null"], format: uuid }
+        categoryName: { type: [string, "null"] }
+        periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        limitAmount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        rolloverEnabled: { type: boolean }
+        version: { type: integer, format: int64, minimum: 0 }
+    BudgetUtilizationDto:
+      type: object
+      additionalProperties: false
+      required: [budgetId, periodYm, currency, limitAmount, spentAmount, remainingAmount, utilizationPct, isOverBudget]
+      properties:
+        budgetId: { type: string, format: uuid }
+        categoryId: { type: [string, "null"], format: uuid }
+        categoryName: { type: [string, "null"] }
+        periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        limitAmount: { $ref: './common-components.v1.yaml#/components/schemas/PositiveDecimalString' }
+        spentAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        remainingAmount: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+        utilizationPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        isOverBudget: { type: boolean }
+    BudgetStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [periodYm, isPeriodComplete, overallBudget, categoryBudgets]
+      properties:
+        periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+        overallBudget:
+          oneOf:
+            - { $ref: '#/components/schemas/BudgetUtilizationDto' }
+            - { type: "null" }
+        categoryBudgets:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetUtilizationDto' }
+    ExpensePeriodSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, periodStart, periodEnd, isPeriodComplete, currencyBreakdowns, calculationDisclosure]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+        currencyBreakdowns:
+          type: array
+          items:
+            type: object
+            required: [currency, totalIncome, totalExpenses, totalRefunds, totalTransfers, totalInvestmentContributions, netCashFlow, transactionCount]
+            properties:
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              totalIncome: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              totalExpenses: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              totalRefunds: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              totalTransfers: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              totalInvestmentContributions: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              netCashFlow: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+              transactionCount: { type: integer, minimum: 0 }
+        calculationDisclosure: { $ref: './common-components.v1.yaml#/components/schemas/CalculationDisclosure' }
+    ExpenseBreakdownResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, periodStart, periodEnd, isPeriodComplete, txType, currencyGroups]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+        txType: { type: string, enum: [EXPENSE, INCOME] }
+        currencyGroups:
+          type: array
+          items:
+            type: object
+            required: [currency, totalAmount, categories]
+            properties:
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              totalAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              categories:
+                type: array
+                items:
+                  type: object
+                  required: [categoryId, categoryName, amount, sharePct, transactionCount]
+                  properties:
+                    categoryId: { type: string, format: uuid }
+                    categoryName: { type: string }
+                    amount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+                    sharePct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+                    transactionCount: { type: integer, minimum: 0 }
+    ImportBatchDto:
+      type: object
+      additionalProperties: false
+      required: [importId, fileFormat, originalFilename, fileSizeBytes, status, totalRows, acceptedRows, rejectedRows, duplicateRows, version, createdAt]
+      properties:
+        importId: { type: string, format: uuid }
+        fileFormat: { type: string, enum: [CSV, XLSX] }
+        originalFilename: { type: string }
+        fileSizeBytes: { type: integer, format: int64, minimum: 1 }
+        sheetName: { type: [string, "null"] }
+        detectedSheets:
+          type: array
+          items: { type: string }
+        detectedHeaders:
+          type: array
+          items: { type: string }
+        status: { type: string, enum: [UPLOADED, MAPPED, PREVIEW_READY, COMMITTED, CANCELLED, FAILED] }
+        totalRows: { type: integer, minimum: 0 }
+        acceptedRows: { type: integer, minimum: 0 }
+        rejectedRows: { type: integer, minimum: 0 }
+        duplicateRows: { type: integer, minimum: 0 }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        committedAt: { type: [string, "null"], format: date-time }
+    ImportMappingRequest:
+      type: object
+      additionalProperties: false
+      required: [columnMapping]
+      properties:
+        sheetName: { type: [string, "null"], maxLength: 128 }
+        localeUsed: { type: string, default: en-IN, maxLength: 16 }
+        defaultCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        dateFormat: { type: [string, "null"], maxLength: 32 }
+        columnMapping:
+          type: object
+          additionalProperties: false
+          required: [dateColumn, amountColumn]
+          properties:
+            dateColumn: { type: string }
+            amountColumn: { type: string }
+            txTypeColumn: { type: [string, "null"] }
+            categoryColumn: { type: [string, "null"] }
+            merchantColumn: { type: [string, "null"] }
+            noteColumn: { type: [string, "null"] }
+            currencyColumn: { type: [string, "null"] }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    ImportValidationErrorDto:
+      type: object
+      additionalProperties: false
+      required: [rowNumber, fieldName, errorCode, errorMessage]
+      properties:
+        rowNumber: { type: integer, minimum: 1 }
+        fieldName: { type: string }
+        errorCode: { type: string }
+        errorMessage: { type: string }
+    ImportStagedRowDto:
+      type: object
+      additionalProperties: false
+      required: [stagedRowId, rowNumber, rowStatus, validationErrors]
+      properties:
+        stagedRowId: { type: string, format: uuid }
+        rowNumber: { type: integer, minimum: 1 }
+        rowStatus: { type: string, enum: [ACCEPTED, REJECTED, DUPLICATE_CANDIDATE, COMMITTED] }
+        parsedTxType: { type: [string, "null"] }
+        parsedAmount: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        parsedCurrency: { type: [string, "null"] }
+        parsedDate: { type: [string, "null"], format: date }
+        parsedCategoryName: { type: [string, "null"] }
+        parsedMerchant: { type: [string, "null"] }
+        duplicateOfTxId: { type: [string, "null"], format: uuid }
+        validationErrors:
+          type: array
+          items: { $ref: '#/components/schemas/ImportValidationErrorDto' }
+    ImportPreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [batchSummary, duplicateRuleSummary, items, page]
+      properties:
+        batchSummary: { $ref: '#/components/schemas/ImportBatchDto' }
+        duplicateRuleSummary: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ImportStagedRowDto' }
+        page: { $ref: './common-components.v1.yaml#/components/schemas/OffsetPageMeta' }
+    ImportCommitRequest:
+      type: object
+      additionalProperties: false
+      required: [acknowledgeRejectedRows, duplicateResolutions]
+      properties:
+        acknowledgeRejectedRows: { type: boolean }
+        duplicateResolutions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [stagedRowId, action]
+            properties:
+              stagedRowId: { type: string, format: uuid }
+              action: { type: string, enum: [SKIP_DUPLICATE, KEEP_BOTH] }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    ImportCommitResponse:
+      type: object
+      additionalProperties: false
+      required: [importId, status, committedCount, skippedDuplicateCount, rejectedCount, committedAt]
+      properties:
+        importId: { type: string, format: uuid }
+        status: { type: string, const: COMMITTED }
+        committedCount: { type: integer, minimum: 0 }
+        skippedDuplicateCount: { type: integer, minimum: 0 }
+        rejectedCount: { type: integer, minimum: 0 }
+        committedAt: { type: string, format: date-time }
+        rejectionsReportUrl: { type: [string, "null"] }

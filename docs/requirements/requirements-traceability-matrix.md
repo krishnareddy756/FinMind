@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Source | BRD v1.0. Companion documents: [functional-requirements.md](functional-requirements.md), [business-rules.md](business-rules.md), [acceptance-criteria.md](acceptance-criteria.md), [non-functional-requirements.md](non-functional-requirements.md), [development-roadmap.md](development-roadmap.md), [microservice-boundaries.md](../architecture/microservice-boundaries.md), [architecture-decisions.md](../architecture/architecture-decisions.md) |
-| Status | **Updated for SDD Phase 1 Architecture (8 Physical Microservices — `DEC-01` / `ADR-002`).** No production implementation exists yet; every production test status is `Planned`. |
+| Source | BRD v1.0. Companion documents: [functional-requirements.md](functional-requirements.md), [business-rules.md](business-rules.md), [acceptance-criteria.md](acceptance-criteria.md), [non-functional-requirements.md](non-functional-requirements.md), [development-roadmap.md](development-roadmap.md), [microservice-boundaries.md](../architecture/microservice-boundaries.md), [data-dictionary.md](../data-models/data-dictionary.md), [api-requirements-traceability.md](../api-contracts/api-requirements-traceability.md), [implementation-traceability-matrix.md](../implementation/implementation-traceability-matrix.md) |
+| Status | **Updated for SDD Phases 1–4 Specifications (8 Physical Microservices · 61 DB Tables · 94 Public + 21 Internal Endpoints · 17 AI Tools · 11 Events).** No production code exists yet; every production test status is `Planned`. |
 
 ## 1. How to read this matrix
 
@@ -13,7 +13,7 @@
 > **Approved Microservices Direction (`DEC-01` / `ADR-001`):** Product Owner direction explicitly **supersedes BRD Appendix A.1** (modular monolith) and adopts **physical microservices from day one**. SDD Phase 1 ([microservice-boundaries.md](../architecture/microservice-boundaries.md), [ADR-002](../architecture/architecture-decisions.md#adr-002)) finalizes **8 independently deployable microservices** (`api-gateway` + 7 domain services) and explicitly defers `notification-service` to post-MVP (`M11`).
 
 > [!NOTE]
-> **API/Capability entries are indicative.** They show what each requirement needs so it can be traced and sized. They are **not** an approved API contract. Detailed OpenAPI contracts and database schemas belong to SDD Phase 2.
+> **Authoritative Phase 2–4 Specifications:** Detailed database schemas live in [docs/data-models/](../data-models/data-dictionary.md), OpenAPI 3.1 & RabbitMQ contracts live in [docs/api-contracts/](../api-contracts/api-requirements-traceability.md), and the milestone-by-milestone engineering blueprint lives in [docs/implementation/](../implementation/implementation-traceability-matrix.md).
 
 ### 1.1 Finalized MVP microservices (Phase 1 — [ADR-002](../architecture/architecture-decisions.md#adr-002))
 

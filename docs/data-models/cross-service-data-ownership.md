@@ -21,7 +21,7 @@ flowchart TB
 
     subgraph CON["consent_audit_db (consent-service)"]
         T_CR["consent_records & consent_history"]
-        T_EC["external_connections<br/>& encrypted_token_secrets (KMS)"]
+        T_EC["external_connections · oauth_auth_states<br/>& encrypted_token_secrets (KMS)"]
         T_AUD["audit_events (Append-Only)"]
     end
 
@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph AI["ai_cfo_db (ai-cfo-service)"]
         T_CONV["conversations · chat_messages<br/>ai_tool_executions (Redacted)"]
-        T_MEM["financial_memories (User-Approved)<br/>memory_consent_logs"]
+        T_MEM["financial_memories (User-Approved)<br/>memory_consent_logs · ai_user_preferences"]
         T_OPS["model_usage_records · ai_safety_audits"]
     end
 
@@ -100,9 +100,9 @@ When a user submits an account deletion or data export request in `identity-serv
 | Service (DB) | On Account Export (`IAM-06`, `OQ-20`) | On Account Deletion (`IAM-06`, `OQ-21`, `OQ-22`) | On Provider Disconnect (`consent.revoked.v1`, `OQ-38`) |
 |---|---|---|---|
 | `identity-service` (`identity_db` + Redis) | Exports `users`, `user_profiles`, `auth_identities` (excluding `password_hash`), active session metadata | Revokes all `refresh_sessions` + Redis `jti` immediately; marks `DELETION_PENDING` → hard-purges after `OQ-21` grace window | No change to FinMind login |
-| `consent-service` (`consent_audit_db`) | Exports `consent_records`, `consent_history`, `external_connections` (excluding `encrypted_token_secrets`), user-visible `audit_events` (`OQ-54`) | Invokes provider `/revoke`; **hard-deletes `encrypted_token_secrets` immediately**; appends revocation in `consent_history`; retains/pseudonymizes statutory `audit_events` & `consent_history` per `OQ-21`/`OQ-22` | Marks consent/connection `REVOKED`; **hard-deletes `encrypted_token_secrets`**; publishes `consent.revoked.v1` |
+| `consent-service` (`consent_audit_db`) | Exports `consent_records`, `consent_history`, `external_connections` (excluding `encrypted_token_secrets` & `oauth_auth_states`), user-visible `audit_events` (`OQ-54`) | Invokes provider `/revoke`; **hard-deletes `encrypted_token_secrets` & `oauth_auth_states` immediately**; appends revocation in `consent_history`; retains/pseudonymizes statutory `audit_events` & `consent_history` per `OQ-21`/`OQ-22` | Marks consent/connection `REVOKED`; **hard-deletes `encrypted_token_secrets`**; publishes `consent.revoked.v1` |
 | `expense-service` (`expense_db`) | Exports `transactions`, custom `categories`, `budgets`, `import_batches` summary (overlaps `EXP-12` — `I-12`) | Hard-deletes all user rows in `transactions`, custom `categories`, `budgets`, `import_batches`, `import_staged_rows`, `import_validation_errors`, `duplicate_match_rules` | **Unaffected (`BR-16`)** |
 | `analytics-service` (`analytics_db` + Redis) | Exports `period_financial_summaries`, `net_worth_snapshots` & components | Hard-deletes all user rows & flushes Redis `ana:dash:<user_id>:*` | Invalidates Redis `ana:dash:<user_id>:*` & removes portfolio `net_worth_components` per `OQ-38` |
 | `portfolio-service` (`portfolio_db` + Redis) | Exports `portfolio_snapshots`, `holding_snapshots` (metadata & canonical holdings) | Hard-deletes user `provider_connection_refs`, `portfolio_snapshots`, `holding_snapshots`, and Redis `port:stale:<user_id>:*` | Sets `connection_status = 'REVOKED'`, halts syncs (`AC-07`), flushes Redis stale cache, executes `OQ-38` snapshot cleanup |
 | `news-service` (`news_db`) | Exports `watchlists`, `article_bookmarks` | Hard-deletes user `watchlists`, `article_bookmarks`, `article_relevance_matches` (shared `news_articles` untouched) | Clears `HOLDING_REF` entries in `article_relevance_matches` (keeps `WATCHLIST` matches) |
-| `ai-cfo-service` (`ai_cfo_db` + Redis) | Exports `conversations`, `chat_messages`, `financial_memories`, `memory_consent_logs` | Hard-deletes `conversations` (incl. `derived_summary`), `chat_messages`, `ai_tool_executions`, `financial_memories`, `memory_consent_logs`, Redis `ai:quota:*:<user_id>:*`; anonymizes `user_id` on billing/safety logs if required (`OQ-22`) | No deletion of user chats; future AI turns receive `UNAVAILABLE` from `portfolio-service` |
+| `ai-cfo-service` (`ai_cfo_db` + Redis) | Exports `conversations`, `chat_messages`, `financial_memories`, `memory_consent_logs`, `ai_user_preferences` | Hard-deletes `conversations` (incl. `derived_summary`), `chat_messages`, `ai_tool_executions`, `financial_memories`, `memory_consent_logs`, `ai_user_preferences`, Redis `ai:quota:*:<user_id>:*`; anonymizes `user_id` on billing/safety logs if required (`OQ-22`) | No deletion of user chats; future AI turns receive `UNAVAILABLE` from `portfolio-service` |

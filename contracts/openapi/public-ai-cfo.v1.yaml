@@ -1,0 +1,591 @@
+openapi: 3.1.0
+info:
+  title: FinMind AI CFO Public API
+  version: 1.0.0
+  summary: Conversational AI CFO threads, grounded tool-backed turns, explicitly user-approved financial memory, and per-user daily quota status (DEC-09, DEC-11).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: Conversations
+  - name: FinancialMemory
+  - name: Usage
+
+paths:
+  /api/v1/ai/conversations:
+    post:
+      operationId: createConversation
+      tags: [Conversations]
+      summary: Create new AI CFO conversation thread (AI-01, AI-07)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 1, maxLength: 160 }
+                historyEnabled: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Conversation created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    get:
+      operationId: listConversations
+      tags: [Conversations]
+      summary: Cursor-paginated user conversations list (AI-07, AC-14)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Conversations page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConversationDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/conversations/{conversationId}:
+    get:
+      operationId: getConversation
+      tags: [Conversations]
+      summary: Get conversation metadata and recent messages (AI-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Conversation details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationDetailDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateConversation
+      tags: [Conversations]
+      summary: Rename, archive, or toggle history on conversation (AI-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 1, maxLength: 160 }
+                isArchived: { type: boolean }
+                historyEnabled: { type: boolean }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Conversation updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteConversation
+      tags: [Conversations]
+      summary: Delete conversation, messages, and cascade-clear derived summary (AI-07, A-MEM-04, AC-14)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Conversation deleted }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/conversations/{conversationId}/messages:
+    post:
+      operationId: sendConversationMessage
+      tags: [Conversations]
+      summary: Send prompt to AI CFO and receive grounded, policy-validated response (AI-01..06, AI-10..16)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 4000 }
+                contextHints:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+                    periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+      responses:
+        "200":
+          description: Grounded AI CFO turn response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiTurnResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "413":
+          description: Message exceeds 4000 characters
+          content:
+            application/problem+json:
+              schema: { $ref: './common-components.v1.yaml#/components/schemas/ProblemDetail' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+    get:
+      operationId: listConversationMessages
+      tags: [Conversations]
+      summary: Cursor-paginated chronological conversation transcript (AI-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: asc }
+        - $ref: './common-components.v1.yaml#/components/parameters/LimitParam'
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Message transcript page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessageDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/conversations/{conversationId}/messages/{messageId}/feedback:
+    patch:
+      operationId: submitMessageFeedback
+      tags: [Conversations]
+      summary: Submit optional UP/DOWN quality feedback on assistant message (A-PA-04, OQ-48)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [feedback]
+              properties:
+                feedback: { type: [string, "null"], enum: [UP, DOWN, null] }
+      responses:
+        "200":
+          description: Feedback recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messageId, userFeedback]
+                properties:
+                  messageId: { type: string, format: uuid }
+                  userFeedback: { type: [string, "null"], enum: [UP, DOWN, null] }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/memory:
+    get:
+      operationId: listFinancialMemories
+      tags: [FinancialMemory]
+      summary: List user's approved, proposed, and disabled financial memory items (AI-07, A-MEM-04, AC-14)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: approvalStatus
+          in: query
+          schema: { type: string, enum: [PROPOSED, APPROVED, REJECTED, DISABLED] }
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/MemoryCategory' }
+      responses:
+        "200":
+          description: User financial memories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memoryEnabled, items]
+                properties:
+                  memoryEnabled: { type: boolean }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/FinancialMemoryDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: createFinancialMemory
+      tags: [FinancialMemory]
+      summary: Manually add and explicitly approve a financial memory item (A-MEM-02, PAC-17)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [memoryCategory, memoryKey, memoryValue, explicitUserApproval]
+              properties:
+                memoryCategory: { $ref: '#/components/schemas/MemoryCategory' }
+                memoryKey: { type: string, minLength: 1, maxLength: 96 }
+                memoryValue: { type: string, minLength: 1, maxLength: 500 }
+                explicitUserApproval: { type: boolean, const: true }
+      responses:
+        "201":
+          description: Approved memory created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialMemoryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/memory/{memoryId}/approve:
+    post:
+      operationId: reviewProposedMemory
+      tags: [FinancialMemory]
+      summary: Explicitly approve or reject a PROPOSED financial memory item (A-MEM-02, PAC-17, OQ-42)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: memoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [APPROVE, REJECT] }
+                editedValue: { type: string, minLength: 1, maxLength: 500 }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Memory decision recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialMemoryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/memory/{memoryId}:
+    patch:
+      operationId: updateFinancialMemory
+      tags: [FinancialMemory]
+      summary: Edit, disable, or re-enable a financial memory item (A-MEM-04, AC-14)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: memoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                memoryValue: { type: string, minLength: 1, maxLength: 500 }
+                approvalStatus: { type: string, enum: [APPROVED, DISABLED] }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Memory updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialMemoryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteFinancialMemory
+      tags: [FinancialMemory]
+      summary: Delete financial memory and cascade-purge derived conversation summaries (A-MEM-04, AC-14)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: memoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Memory deleted and derived summaries purged }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/memory/settings:
+    get:
+      operationId: getAiMemorySettings
+      tags: [FinancialMemory]
+      summary: Get global AI memory and conversation history preferences (A-MEM-04, PF-03)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: AI memory settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiMemorySettingsDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateAiMemorySettings
+      tags: [FinancialMemory]
+      summary: Globally enable or disable optional financial memory and default history (A-MEM-04, PF-03)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                memoryEnabled: { type: boolean }
+                defaultHistoryEnabled: { type: boolean }
+                expectedVersion: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Updated AI memory settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiMemorySettingsDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/ai/usage:
+    get:
+      operationId: getAiUsageQuota
+      tags: [Usage]
+      summary: Retrieve daily per-user AI message and token consumption against quotas (DEC-11, OQ-45)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Daily AI usage and quota status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiUsageQuotaResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    MemoryCategory:
+      type: string
+      enum: [PREFERENCE, STATED_GOAL, STABLE_FACT, CONTEXT_NOTE]
+    ConversationDto:
+      type: object
+      additionalProperties: false
+      required: [id, title, historyEnabled, isArchived, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        historyEnabled: { type: boolean }
+        isArchived: { type: boolean }
+        lastMessageAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AiCitationDto:
+      type: object
+      additionalProperties: false
+      required: [sourceType, title, publisher, publishedAt, sourceUrl]
+      properties:
+        sourceType: { type: string, enum: [NEWS_ARTICLE, PORTFOLIO_PROVIDER, EXPENSE_LEDGER, ANALYTICS_CALCULATION] }
+        title: { type: string }
+        publisher: { type: string }
+        publishedAt: { type: [string, "null"], format: date-time }
+        sourceUrl: { type: [string, "null"], format: uri }
+    ChatMessageDto:
+      type: object
+      additionalProperties: false
+      required: [id, conversationId, role, content, isPartial, failedSources, citations, correlationId, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        role: { type: string, enum: [USER, ASSISTANT, CLARIFICATION, SYSTEM_ERROR] }
+        content: { type: string }
+        promptVersion: { type: [string, "null"] }
+        modelId: { type: [string, "null"] }
+        isPartial: { type: boolean }
+        failedSources:
+          type: array
+          items: { type: string }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/AiCitationDto' }
+        freshnessMetadata:
+          type: array
+          items: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+        factCalcLabels:
+          type: object
+          properties:
+            retrievedFacts:
+              type: array
+              items: { type: string }
+            deterministicCalculations:
+              type: array
+              items: { type: string }
+            interpretations:
+              type: array
+              items: { type: string }
+        caveats:
+          type: array
+          items: { type: string }
+        adviceDisclaimer: { type: [string, "null"] }
+        userFeedback: { type: [string, "null"], enum: [UP, DOWN, null] }
+        correlationId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    ConversationDetailDto:
+      allOf:
+        - { $ref: '#/components/schemas/ConversationDto' }
+        - type: object
+          required: [recentMessages]
+          properties:
+            recentMessages:
+              type: array
+              items: { $ref: '#/components/schemas/ChatMessageDto' }
+    FinancialMemoryDto:
+      type: object
+      additionalProperties: false
+      required: [id, memoryCategory, memoryKey, memoryValue, sourceOrigin, approvalStatus, containsSensitiveData, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        memoryCategory: { $ref: '#/components/schemas/MemoryCategory' }
+        memoryKey: { type: string }
+        memoryValue: { type: string }
+        sourceOrigin: { type: string, enum: [USER_MANUAL, AI_PROPOSED_USER_APPROVED] }
+        sourceConversationId: { type: [string, "null"], format: uuid }
+        approvalStatus: { type: string, enum: [PROPOSED, APPROVED, REJECTED, DISABLED, DELETED] }
+        approvedByUserAt: { type: [string, "null"], format: date-time }
+        containsSensitiveData: { type: boolean }
+        retentionExpiresAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AiTurnResponse:
+      type: object
+      additionalProperties: false
+      required: [userMessage, assistantMessage, usageSnapshot]
+      properties:
+        userMessage: { $ref: '#/components/schemas/ChatMessageDto' }
+        assistantMessage: { $ref: '#/components/schemas/ChatMessageDto' }
+        proposedMemories:
+          type: array
+          items: { $ref: '#/components/schemas/FinancialMemoryDto' }
+        usageSnapshot:
+          type: object
+          required: [totalTokens, remainingDailyMessages, remainingDailyTokens]
+          properties:
+            totalTokens: { type: integer, minimum: 0 }
+            remainingDailyMessages: { type: integer, minimum: 0 }
+            remainingDailyTokens: { type: integer, minimum: 0 }
+    AiMemorySettingsDto:
+      type: object
+      additionalProperties: false
+      required: [memoryEnabled, defaultHistoryEnabled, version, updatedAt]
+      properties:
+        memoryEnabled: { type: boolean }
+        defaultHistoryEnabled: { type: boolean }
+        version: { type: integer, format: int64, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
+    AiUsageQuotaResponse:
+      type: object
+      additionalProperties: false
+      required: [quotaDateUtc, messagesUsedToday, dailyMessageLimit, remainingMessages, tokensUsedToday, dailyTokenLimit, remainingTokens, resetsAtUtc]
+      properties:
+        quotaDateUtc: { type: string, format: date }
+        messagesUsedToday: { type: integer, minimum: 0 }
+        dailyMessageLimit: { type: integer, minimum: 1 }
+        remainingMessages: { type: integer, minimum: 0 }
+        tokensUsedToday: { type: integer, minimum: 0 }
+        dailyTokenLimit: { type: integer, minimum: 1 }
+        remainingTokens: { type: integer, minimum: 0 }
+        resetsAtUtc: { type: string, format: date-time }

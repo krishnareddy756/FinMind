@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/consent-granted.v1.schema.json",
+  "title": "consent.granted.v1",
+  "description": "Emitted by consent-service after read-only provider OAuth completes; consumed by portfolio-service to create connection ref and trigger initial sync (PORT-01, MCP-03).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "consent.granted.v1" },
+        "producer": { "const": "consent-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "consentRecordId",
+            "externalConnectionId",
+            "providerCode",
+            "purpose",
+            "consentVersion",
+            "grantedScopes",
+            "connectedAt"
+          ],
+          "properties": {
+            "consentRecordId": { "type": "string", "format": "uuid" },
+            "externalConnectionId": { "type": "string", "format": "uuid" },
+            "providerCode": { "type": "string", "enum": ["INDMONEY_MCP"] },
+            "purpose": { "type": "string", "enum": ["PORTFOLIO_READ_ONLY"] },
+            "consentVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+            "grantedScopes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": ["portfolio:read", "market:read"]
+              }
+            },
+            "connectedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

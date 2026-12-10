@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/consent-revoked.v1.schema.json",
+  "title": "consent.revoked.v1",
+  "description": "Emitted by consent-service on provider disconnect, consent revocation, or account deletion; consumed by portfolio-service, analytics-service, and news-service (PORT-08, MCP-07, AC-07, PF-01).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "consent.revoked.v1" },
+        "producer": { "const": "consent-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "consentRecordId",
+            "externalConnectionId",
+            "providerCode",
+            "revocationReason",
+            "cleanupAction",
+            "revokedAt"
+          ],
+          "properties": {
+            "consentRecordId": { "type": "string", "format": "uuid" },
+            "externalConnectionId": { "type": ["string", "null"], "format": "uuid" },
+            "providerCode": { "type": "string", "enum": ["INDMONEY_MCP"] },
+            "revocationReason": {
+              "type": "string",
+              "enum": [
+                "USER_DISCONNECT",
+                "CONSENT_REVOKED",
+                "PROVIDER_REVOKED",
+                "ACCOUNT_DELETION"
+              ]
+            },
+            "cleanupAction": {
+              "type": "string",
+              "enum": [
+                "HALT_SYNC_ONLY",
+                "PURGE_CACHED_SNAPSHOTS",
+                "PENDING_OQ_38_POLICY"
+              ]
+            },
+            "revokedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

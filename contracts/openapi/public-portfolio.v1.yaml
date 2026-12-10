@@ -1,0 +1,394 @@
+openapi: 3.1.0
+info:
+  title: FinMind Portfolio & Market Data Public API (Strictly Read-Only)
+  version: 1.0.0
+  summary: Strictly read-only investment portfolio visibility, capabilities, snapshots, allocation, and market data (BR-02, PORT-09; GATED DEC-14).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: Portfolio
+  - name: MarketData
+
+paths:
+  /api/v1/portfolio/connection-status:
+    get:
+      operationId: getPortfolioConnectionStatus
+      tags: [Portfolio]
+      summary: Get portfolio sync health, freshness, stale status, and provider gate state (PORT-01, MCP-06)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Portfolio connection and sync state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortfolioConnectionStatusDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/capabilities:
+    get:
+      operationId: getPortfolioCapabilities
+      tags: [Portfolio]
+      summary: Get versioned read-only provider capability matrix (PORT-02, MCP-01)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: providerCode
+          in: query
+          schema: { type: string, enum: [INDMONEY_MCP], default: INDMONEY_MCP }
+      responses:
+        "200":
+          description: Read-only capability matrix
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderCapabilityMatrixDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/summary:
+    get:
+      operationId: getPortfolioSummary
+      tags: [Portfolio]
+      summary: Get latest portfolio totals, returns, and freshness; returns UNAVAILABLE with null totals when disconnected (PORT-04, AC-06, AC-13)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Portfolio summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortfolioSummaryResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/holdings:
+    get:
+      operationId: listPortfolioHoldings
+      tags: [Portfolio]
+      summary: Search and filter user holdings from latest snapshot (PORT-03, PORT-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: assetType
+          in: query
+          schema: { $ref: '#/components/schemas/AssetType' }
+        - name: marketCode
+          in: query
+          schema: { type: string, enum: [IN, US, OTHER] }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: sort
+          in: query
+          schema: { type: string, enum: ["currentValue:desc", "unrealizedPnl:desc", "instrumentName:asc"], default: "currentValue:desc" }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Holdings list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HoldingsListResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/holdings/{holdingId}:
+    get:
+      operationId: getHoldingDetail
+      tags: [Portfolio]
+      summary: Get holding detail with provider provenance and asset classification (PORT-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: holdingId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Holding detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HoldingDetailDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/allocation:
+    get:
+      operationId: getPortfolioAllocation
+      tags: [Portfolio]
+      summary: Get portfolio allocation by asset class, instrument, or sector with explicit UNCLASSIFIED bucket (PORT-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: by
+          in: query
+          schema: { type: string, enum: [ASSET_CLASS, INSTRUMENT, SECTOR], default: ASSET_CLASS }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Allocation breakdown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortfolioAllocationResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/snapshots:
+    get:
+      operationId: listPortfolioSnapshots
+      tags: [Portfolio]
+      summary: List historical append-only portfolio snapshots (PORT-04, DASH-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        - $ref: './common-components.v1.yaml#/components/parameters/LimitParam'
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Snapshot history page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CurrencyPortfolioSummaryDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/portfolio/refresh:
+    post:
+      operationId: requestPortfolioRefresh
+      tags: [Portfolio]
+      summary: Enqueue asynchronous read-only background portfolio sync (PORT-02, MCP-05, GATED DEC-14)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                providerCode: { type: string, enum: [INDMONEY_MCP], default: INDMONEY_MCP }
+      responses:
+        "202":
+          description: Async sync queued or coalesced
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [syncRequested, providerCode, status, coalesced, requestedAt]
+                properties:
+                  syncRequested: { type: boolean }
+                  providerCode: { type: string, enum: [INDMONEY_MCP] }
+                  status: { type: string, enum: [SYNCING] }
+                  coalesced: { type: boolean }
+                  requestedAt: { type: string, format: date-time }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/market-data/{instrumentId}:
+    get:
+      operationId: getInstrumentMarketData
+      tags: [MarketData]
+      summary: Retrieve latest instrument market quote with mandatory delayClass and timestamp (PORT-07, PAC-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: instrumentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Market data point
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarketDataPointDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    AssetType:
+      type: string
+      enum: [INDIAN_EQUITY, US_EQUITY, MUTUAL_FUND, ETF, GOLD, DEBT_FIXED_INCOME, EPF_NPS, OTHER]
+    PortfolioConnectionStatusDto:
+      type: object
+      additionalProperties: false
+      required: [providerCode, providerGateStatus, connectionStatus, syncStatus, isStale]
+      properties:
+        providerCode: { type: string, enum: [INDMONEY_MCP] }
+        providerGateStatus: { $ref: './common-components.v1.yaml#/components/schemas/ProviderGateStatus' }
+        connectionStatus: { type: string, enum: [DISCONNECTED, CONNECTED, EXPIRED, REVOKED, ERROR] }
+        syncStatus: { type: string, enum: [IDLE, SYNCING, SUCCEEDED, PARTIAL, FAILED] }
+        isStale: { type: boolean }
+        lastSyncAttemptAt: { type: [string, "null"], format: date-time }
+        lastSuccessfulSyncAt: { type: [string, "null"], format: date-time }
+        staleAfterAt: { type: [string, "null"], format: date-time }
+        lastErrorCode: { type: [string, "null"] }
+    ProviderCapabilityMatrixDto:
+      type: object
+      additionalProperties: false
+      required: [providerCode, providerGateStatus, capabilityVersion, isReadOnlyEnforced, supportedAssetTypes]
+      properties:
+        providerCode: { type: string }
+        providerGateStatus: { $ref: './common-components.v1.yaml#/components/schemas/ProviderGateStatus' }
+        capabilityVersion: { type: string }
+        isReadOnlyEnforced: { type: boolean, const: true }
+        supportedAssetTypes:
+          type: array
+          items: { $ref: '#/components/schemas/AssetType' }
+        unavailableFieldsDisclosure: { type: [string, "null"] }
+        discoveredAt: { type: [string, "null"], format: date-time }
+    CurrencyPortfolioSummaryDto:
+      type: object
+      additionalProperties: false
+      required: [snapshotId, currency, investedValue, currentValue, unrealizedPnl, returnPct, returnMethod, holdingCount, retrievedAt]
+      properties:
+        snapshotId: { type: string, format: uuid }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        investedValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        currentValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        unrealizedPnl: { $ref: './common-components.v1.yaml#/components/schemas/NullableSignedDecimalString' }
+        returnPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        returnMethod: { type: [string, "null"], enum: [PROVIDER_SUPPLIED, ABSOLUTE_PCT, XIRR, CAGR, null] }
+        holdingCount: { type: integer, minimum: 0 }
+        valuationAt: { type: [string, "null"], format: date-time }
+        retrievedAt: { type: string, format: date-time }
+    PortfolioSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, providerCode, partialPayload, missingSections, currencySummaries, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        providerCode: { type: string }
+        partialPayload: { type: boolean }
+        missingSections:
+          type: array
+          items: { type: string }
+        currencySummaries:
+          type: array
+          items: { $ref: '#/components/schemas/CurrencyPortfolioSummaryDto' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+        disclosure: { type: [string, "null"] }
+    HoldingDto:
+      type: object
+      additionalProperties: false
+      required: [holdingId, instrumentId, instrumentName, assetType, marketCode, currency, quantity, classificationStatus]
+      properties:
+        holdingId: { type: string, format: uuid }
+        instrumentId: { type: string, format: uuid }
+        canonicalSymbol: { type: [string, "null"] }
+        instrumentName: { type: string }
+        assetType: { $ref: '#/components/schemas/AssetType' }
+        marketCode: { type: string, enum: [IN, US, OTHER] }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        quantity: { $ref: './common-components.v1.yaml#/components/schemas/QuantityDecimalString' }
+        averageCost: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        investedValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        currentPrice: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        currentValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        unrealizedPnl: { $ref: './common-components.v1.yaml#/components/schemas/NullableSignedDecimalString' }
+        returnPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        classificationStatus: { type: string, enum: [CLASSIFIED, UNCLASSIFIED] }
+        sector: { type: [string, "null"] }
+        isSipActive: { type: [boolean, "null"] }
+        valuationAt: { type: [string, "null"], format: date-time }
+    HoldingDetailDto:
+      allOf:
+        - { $ref: '#/components/schemas/HoldingDto' }
+        - type: object
+          required: [providerInstrumentId, retrievedAt]
+          properties:
+            providerInstrumentId: { type: string }
+            isin: { type: [string, "null"] }
+            exchange: { type: [string, "null"] }
+            industry: { type: [string, "null"] }
+            marketCapBucket: { type: [string, "null"] }
+            classificationSource: { type: [string, "null"] }
+            retrievedAt: { type: string, format: date-time }
+    HoldingsListResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, items, page, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/HoldingDto' }
+        page: { $ref: './common-components.v1.yaml#/components/schemas/OffsetPageMeta' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    PortfolioAllocationResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, groupBy, currencyGroups, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        groupBy: { type: string, enum: [ASSET_CLASS, INSTRUMENT, SECTOR] }
+        currencyGroups:
+          type: array
+          items:
+            type: object
+            required: [currency, totalCurrentValue, buckets]
+            properties:
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              totalCurrentValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+              buckets:
+                type: array
+                items:
+                  type: object
+                  required: [key, label, isUnclassified, value, weightPct, holdingCount]
+                  properties:
+                    key: { type: string }
+                    label: { type: string }
+                    isUnclassified: { type: boolean }
+                    value: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+                    weightPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+                    holdingCount: { type: integer, minimum: 0 }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    MarketDataPointDto:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, instrumentId, marketCode, price, currency, delayClass, sourceProvider, asOfAt, retrievedAt, isStale]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        instrumentId: { type: string, format: uuid }
+        canonicalSymbol: { type: [string, "null"] }
+        exchange: { type: [string, "null"] }
+        marketCode: { type: string, enum: [IN, US, OTHER] }
+        price: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        delayClass: { $ref: './common-components.v1.yaml#/components/schemas/DelayClass' }
+        sourceProvider: { type: string }
+        asOfAt: { type: [string, "null"], format: date-time }
+        retrievedAt: { type: [string, "null"], format: date-time }
+        isStale: { type: boolean }

@@ -1,0 +1,523 @@
+openapi: 3.1.0
+info:
+  title: FinMind Common API Components
+  version: 1.0.0
+  summary: Reusable OpenAPI 3.1 schemas, parameters, headers, security schemes, and RFC 9457 error responses shared across all FinMind REST contracts.
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived asymmetric JWT (RS256/ES256) issued by identity-service and verified independently via JWKS by api-gateway and every downstream microservice (ADR-007).
+    ServiceAuth:
+      type: apiKey
+      in: header
+      name: X-Service-Auth
+      description: Internal service-to-service authenticated credential (paired with VPC/mTLS) required for privileged internal endpoints such as consent-service token broker (A-SEC-06).
+
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Optional client UUIDv4 correlation ID; minted by api-gateway if omitted and echoed on every response (A-ERR-11).
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated UUIDv4 guaranteeing idempotent execution of mutating operations (A-NFR-04).
+      schema:
+        type: string
+        format: uuid
+    OptionalIdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Recommended client-generated UUIDv4 for safe retry idempotency.
+      schema:
+        type: string
+        format: uuid
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: false
+      description: Weak ETag carrying expected aggregate version (e.g., W/"3") for optimistic locking (DMD-005).
+      schema:
+        type: string
+        pattern: '^W/"\d+"$'
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque Base64URL cursor token from a prior page response.
+      schema:
+        type: string
+        maxLength: 512
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items to return per cursor page (server cap 100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+
+  headers:
+    X-Correlation-Id:
+      description: Echoed request correlation UUIDv4 for end-to-end tracing (A-ERR-11).
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ETag:
+      description: Weak ETag representing current aggregate optimistic-lock version (DMD-005).
+      schema:
+        type: string
+    Retry-After:
+      description: Recommended wait duration in seconds before retrying a 429 or 503 response.
+      schema:
+        type: integer
+        minimum: 1
+
+  schemas:
+    CurrencyCode:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217 3-letter uppercase currency code (default INR per DEC-12, BR-15).
+      examples:
+        - INR
+        - USD
+
+    PositiveDecimalString:
+      type: string
+      pattern: '^(?!0+(\.0+)?$)\d{1,15}(\.\d{1,4})?$'
+      description: Strictly positive exact fixed-precision decimal string (NUMERIC(19,4)); never binary float (A-DQ-02, DMD-002).
+      examples:
+        - "12500.5000"
+
+    NonNegativeDecimalString:
+      type: string
+      pattern: '^\d{1,15}(\.\d{1,4})?$'
+      description: Non-negative exact fixed-precision decimal string (NUMERIC(19,4)).
+      examples:
+        - "0.0000"
+
+    SignedDecimalString:
+      type: string
+      pattern: '^-?\d{1,15}(\.\d{1,4})?$'
+      description: Signed exact fixed-precision decimal string (NUMERIC(19,4)) for cash flow, P&L, savings, or deltas.
+      examples:
+        - "-4250.2500"
+
+    NullableSignedDecimalString:
+      type:
+        - string
+        - "null"
+      pattern: '^-?\d{1,15}(\.\d{1,4})?$'
+      description: Nullable signed decimal string; MUST be null when underlying data is unavailable or unconverted (BR-12, AC-13).
+
+    NullableNonNegativeDecimalString:
+      type:
+        - string
+        - "null"
+      pattern: '^\d{1,15}(\.\d{1,4})?$'
+      description: Nullable non-negative decimal string; null when unavailable.
+
+    QuantityDecimalString:
+      type: string
+      pattern: '^\d{1,12}(\.\d{1,8})?$'
+      description: High-precision instrument quantity/units (NUMERIC(20,8)) supporting MF units and fractional US shares (DMD-002).
+      examples:
+        - "12.45678900"
+
+    FxRateDecimalString:
+      type: string
+      pattern: '^(?!0+(\.0+)?$)\d{1,10}(\.\d{1,8})?$'
+      description: Positive FX exchange rate (NUMERIC(18,8)) paired with source and effective timestamp (BR-15).
+      examples:
+        - "84.52000000"
+
+    PercentDecimalString:
+      type:
+        - string
+        - "null"
+      pattern: '^-?\d{1,6}(\.\d{1,4})?$'
+      description: Exact percentage points (NUMERIC(10,4)), e.g. "59.8600" = 59.86%; null when denominator is zero or unavailable.
+
+    PeriodYm:
+      type: string
+      pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+      description: Normalized monthly period key (YYYY-MM).
+      examples:
+        - "2026-11"
+
+    Money:
+      type: object
+      additionalProperties: false
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          $ref: '#/components/schemas/SignedDecimalString'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+
+    DataAvailabilityStatus:
+      type: string
+      enum:
+        - AVAILABLE
+        - PARTIAL
+        - STALE
+        - UNAVAILABLE
+        - EMPTY
+      description: Explicit financial data availability indicator; UNAVAILABLE totals are strictly null, never zero (BR-05, BR-12, AC-13).
+
+    DelayClass:
+      type: string
+      enum:
+        - REAL_TIME
+        - DELAYED
+        - END_OF_DAY
+        - UNKNOWN
+        - NOT_APPLICABLE
+      description: Market/provider price timeliness classification (PORT-07, PAC-07).
+
+    ProviderGateStatus:
+      type: string
+      enum:
+        - GATED_PENDING_APPROVAL
+        - ENABLED
+      description: External integration release-gate state (DEC-14 INDmoney, DEC-15 Financial News).
+
+    FreshnessMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - source
+        - dataStatus
+        - isStale
+        - delayClass
+      properties:
+        source:
+          type: string
+          maxLength: 64
+        dataStatus:
+          $ref: '#/components/schemas/DataAvailabilityStatus'
+        isStale:
+          type: boolean
+        valuationAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retrievedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        staleSince:
+          type:
+            - string
+            - "null"
+          format: date-time
+        delayClass:
+          $ref: '#/components/schemas/DelayClass'
+        providerMessage:
+          type:
+            - string
+            - "null"
+          maxLength: 300
+
+    FxRateInfo:
+      type: object
+      additionalProperties: false
+      required:
+        - baseCurrency
+        - quoteCurrency
+        - rate
+        - rateSource
+        - effectiveAt
+        - retrievedAt
+      properties:
+        baseCurrency:
+          $ref: '#/components/schemas/CurrencyCode'
+        quoteCurrency:
+          $ref: '#/components/schemas/CurrencyCode'
+        rate:
+          $ref: '#/components/schemas/FxRateDecimalString'
+        rateSource:
+          type: string
+          maxLength: 64
+        effectiveAt:
+          type: string
+          format: date-time
+        retrievedAt:
+          type: string
+          format: date-time
+
+    FxConversionMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - fxStatus
+        - reportingCurrency
+      properties:
+        fxStatus:
+          type: string
+          enum:
+            - SINGLE_CURRENCY_NO_FX_NEEDED
+            - CONVERTED
+            - FX_UNAVAILABLE_PER_CURRENCY_ONLY
+        reportingCurrency:
+          $ref: '#/components/schemas/CurrencyCode'
+        fxRatesUsed:
+          type: array
+          items:
+            $ref: '#/components/schemas/FxRateInfo'
+        disclosure:
+          type:
+            - string
+            - "null"
+          maxLength: 400
+
+    CalculationDisclosure:
+      type: object
+      additionalProperties: false
+      required:
+        - formulaVersion
+        - formulaStatus
+        - isPeriodComplete
+      properties:
+        formulaVersion:
+          type: string
+          maxLength: 64
+        formulaStatus:
+          type: string
+          enum:
+            - APPROVED
+            - PROVISIONAL_PENDING_PO_APPROVAL
+        includedTypes:
+          type: array
+          items:
+            type: string
+        excludedTypes:
+          type: array
+          items:
+            type: string
+        pendingRuleRef:
+          type:
+            - string
+            - "null"
+          maxLength: 32
+        isPeriodComplete:
+          type: boolean
+        coverageDisclosure:
+          type:
+            - string
+            - "null"
+          maxLength: 300
+
+    CursorPageMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - limit
+        - returnedCount
+        - nextCursor
+        - hasMore
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+        returnedCount:
+          type: integer
+          minimum: 0
+        nextCursor:
+          type:
+            - string
+            - "null"
+        hasMore:
+          type: boolean
+
+    OffsetPageMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    FieldError:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+          maxLength: 128
+        code:
+          type: string
+          maxLength: 64
+        message:
+          type: string
+          maxLength: 300
+
+    ProblemDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - errorCode
+        - correlationId
+        - timestamp
+        - retryable
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+          maxLength: 160
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+          maxLength: 500
+        instance:
+          type:
+            - string
+            - "null"
+          maxLength: 256
+        errorCode:
+          type: string
+          pattern: '^[A-Z0-9_]+$'
+          maxLength: 64
+        correlationId:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        retryAfterSeconds:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        failedSources:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+
+  responses:
+    BadRequest:
+      description: Validation or request-format error (RFC 9457 Problem Details).
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked authentication token.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: Action forbidden by consent, email-verification, or read-only scope policy.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: Resource does not exist or is not owned by the authenticated user (anti-IDOR masking).
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    Conflict:
+      description: Optimistic-lock conflict, duplicate resource, or idempotency key mismatch.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    UnprocessableEntity:
+      description: Business rule violation (expired token, unresolved duplicates, category in use, memory approval required).
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooManyRequests:
+      description: Rate limit or daily AI quota exceeded.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    ServiceUnavailable:
+      description: Service, external provider, or gated feature is unavailable.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/X-Correlation-Id'
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'

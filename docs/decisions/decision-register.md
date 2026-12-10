@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Source | Phase 0 BRD v1.0 baseline (`FinMind_Business_Requirements_Document_v1.0.docx`), Product Owner M0 Authorization & Architectural Direction (10 Dec 2026), and M0 Technical Validation Reports (`docs/validation/`) |
-| Status | **SDD Phase 1 (System Architecture Specification) Complete — Pending Product-Owner Architecture Review** |
+| Status | **SDD Phases 1–4 Specifications Complete — Pending Product-Owner Approval Before Production Implementation (M1)** |
 | Last Updated | 10 Dec 2026 |
-| Architecture ADRs | [docs/architecture/architecture-decisions.md](../architecture/architecture-decisions.md) (`ADR-001`–`ADR-014`) |
+| Linked Specification Registers | [Architecture ADRs](../architecture/architecture-decisions.md) (`ADR-001`–`ADR-014`) · [Data Model DMDs](../data-models/data-model-decisions.md) (`DMD-001`–`DMD-016`) · [Implementation Blueprint](../implementation/implementation-overview.md) |
 
 ---
 
@@ -58,6 +58,13 @@
 - **[ADR-007](../architecture/architecture-decisions.md#adr-007) (`OQ-03` Auth & Identity Propagation):** Asymmetric JWT/JWKS (`RS256`/`ES256`) + rotating refresh tokens + Redis `jti` revocation denylist + independent downstream verification + Gateway header stripping. Awaits Security sign-off on cookie vs Bearer transport and `OQ-17`–`19`.
 - **[ADR-008](../architecture/architecture-decisions.md#adr-008) (Consent, KMS & Audit):** KMS envelope encryption exclusively inside `consent-service` + durable RabbitMQ `audit.event.v1` trail.
 - **[ADR-012](../architecture/architecture-decisions.md#adr-012) & [ADR-013](../architecture/architecture-decisions.md#adr-013):** `LocalDate` for transaction calendar dates (`OQ-34`), Resilience4j timeout/retry/circuit-breaker/stale standards, and MVP deterministic calculation catalogue (`OQ-49`).
+- **Phase 2–4 Data Model & Preflight Addenda (`DMD-001`–`DMD-016`, `PF-01`–`PF-05`):**
+  - `PF-01` (Reconciled): `news-service` consumes `consent.revoked.v1` (`q.news.consent-revoked`) to clear `HOLDING_REF` matches on disconnect.
+  - `PF-02` (Reconciled): `analytics-service` participates symmetrically in `IAM-06` export (`datarights.service-export.completed.v1`).
+  - `PF-03` / [`DMD-015`](../data-models/data-model-decisions.md#dmd-015) (Proposed — preserves `OQ-43`): Added `ai_cfo_db.ai_user_preferences` backing global AI memory/history settings.
+  - `PF-04` / [`DMD-016`](../data-models/data-model-decisions.md#dmd-016) (Proposed — preserves `DEC-14`/`OQ-06`): Added ephemeral KMS-encrypted `consent_audit_db.oauth_auth_states` keeping `consent-service` Redis-free (`ADR-005`).
+  - `PF-05` (Reconciled): Standardized RabbitMQ inventory to **6 canonical workflows** (`10` mandatory + `1` conditional `identity.session.revoked.v1`; `expense.import.parse-requested.v1` deferred pending `OQ-29`).
+  - **Phase 4 Dependency Baseline ([dependency-version-baseline.md](../implementation/dependency-version-baseline.md)):** Verified against `spring-boot-dependencies:4.2.0` POM (`Java 21.0.12`, `Spring Boot 4.2.0`, `Spring AI 2.1.0`, `Spring Cloud 2026.0.0`, `PostgreSQL 42.7.14`, `Flyway 12.11.0`, `Testcontainers 2.0.5`, `JUnit Jupiter 6.1.3`, `Mockito 5.24.0`, `React 19.3.x`, `Vite 8.4.x`, `TypeScript 5.9/7.0` runtime check in M1).
 
 ### 3.3 Decisions Blocked by External Dependencies
 - **`OQ-06`, `OQ-07`, `OQ-10`, `OQ-11`, `OQ-35`, `OQ-36`, `OQ-37` (`DEC-14`):** INDmoney MCP commercial multi-tenant ToS, `/register` redirect-URI policy, live `tools/list` capability matrix, liabilities/history/market-data coverage, and refresh cadence.

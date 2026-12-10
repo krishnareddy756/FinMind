@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/event-envelope.v1.schema.json",
+  "title": "FinMind Canonical Event Envelope v1",
+  "description": "Shared RabbitMQ message envelope for all FinMind versioned asynchronous events on exchange finmind.events (DEC-03, ADR-004, DMD-007).",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "producer",
+    "aggregateType",
+    "aggregateId",
+    "userId",
+    "correlationId",
+    "causationId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique UUIDv4 per event publication; consumer deduplication key (processed_events.event_id)."
+    },
+    "eventType": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z0-9-]+){1,2}\\.v[0-9]+$",
+      "description": "Versioned event name matching RabbitMQ routing key (2 or 3 dot-separated segments + .vN)."
+    },
+    "schemaVersion": {
+      "type": "string",
+      "const": "v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 instant when the domain event occurred (BR-14)."
+    },
+    "producer": {
+      "type": "string",
+      "enum": [
+        "identity-service",
+        "consent-service",
+        "expense-service",
+        "analytics-service",
+        "portfolio-service",
+        "news-service",
+        "ai-cfo-service"
+      ]
+    },
+    "aggregateType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "userId": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Canonical userId UUID; null permitted solely on anonymous pre-auth audit.event.v1 failures."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "causationId": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "traceparent": {
+      "type": ["string", "null"],
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Event-specific payload strictly scrubbed of secrets, tokens, and passwords (A-SEC-10, AC-15)."
+    }
+  }
+}

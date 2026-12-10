@@ -5,7 +5,7 @@
 | SDD Phase | Phase 2 — Database Architecture & Data Model Specifications *(No SQL migrations or Java entities in Phase 2)* |
 | Status | **Proposed — Pending Product-Owner & Engineering Review** |
 | Date | 10 December 2026 |
-| Scope | Consolidated table-level, precision, Redis, and BRD-traceability inventory across all **8 microservices (7 PostgreSQL databases, 59 tables, 6 Redis namespaces)** |
+| Scope | Consolidated table-level, precision, Redis, and BRD-traceability inventory across all **8 microservices (7 PostgreSQL databases, 61 tables, 6 Redis namespaces)** *(reconciled in Phase 4 with `PF-03`/`DMD-015` and `PF-04`/`DMD-016`)* |
 | Governing Standards | [Data Modeling Standards](data-modeling-standards.md) · [Cross-Service Data Ownership](cross-service-data-ownership.md) · [Data Model Decisions](data-model-decisions.md) |
 
 > **Authoritative Detail Rule:** This master dictionary provides the consolidated cross-platform inventory and BRD traceability index. For complete column-by-column definitions, exact `CHECK` expressions, and Mermaid ER diagrams, follow the clickable service specification link in §1.
@@ -18,19 +18,19 @@
 |---:|---|---|---:|---:|---:|---|---|
 | 1 | **`api-gateway`** | *None (stateless edge)* | 0 | 0 | **0** | **Yes** (`gw:*`) | [Data Ownership Architecture](../architecture/data-ownership-architecture.md) |
 | 2 | **`identity-service`** | `identity_db` | 7 | 2 | **9** | **Yes** (`id:*`) | [identity-service-data-model.md](identity-service-data-model.md) |
-| 3 | **`consent-service`** | `consent_audit_db` | 5 | 2 | **7** | **No** *(ACID + KMS)* | [consent-service-data-model.md](consent-service-data-model.md) |
+| 3 | **`consent-service`** | `consent_audit_db` | 6 | 2 | **8** | **No** *(ACID + KMS)* | [consent-service-data-model.md](consent-service-data-model.md) |
 | 4 | **`expense-service`** | `expense_db` | 7 | 2 | **9** | **No** *(ACID ledger)* | [expense-service-data-model.md](expense-service-data-model.md) |
 | 5 | **`analytics-service`** | `analytics_db` | 6 | 2 | **8** | **Yes** (`ana:*`) | [analytics-service-data-model.md](analytics-service-data-model.md) |
 | 6 | **`portfolio-service`** | `portfolio_db` | 7 | 2 | **9** | **Yes** (`port:*`) | [portfolio-service-data-model.md](portfolio-service-data-model.md) |
 | 7 | **`news-service`** | `news_db` | 6 | 2 | **8** | **Yes** (`news:*`) | [news-service-data-model.md](news-service-data-model.md) |
-| 8 | **`ai-cfo-service`** | `ai_cfo_db` | 7 | 2 | **9** | **Yes** (`ai:*`) | [ai-cfo-service-data-model.md](ai-cfo-service-data-model.md) |
-| **Total** | **8 Microservices** | **7 PostgreSQL DBs** | **45** | **14** | **59** | **6 Yes / 2 No** | *Zero cross-DB FKs · Zero shared write tables* |
+| 8 | **`ai-cfo-service`** | `ai_cfo_db` | 8 | 2 | **10** | **Yes** (`ai:*`) | [ai-cfo-service-data-model.md](ai-cfo-service-data-model.md) |
+| **Total** | **8 Microservices** | **7 PostgreSQL DBs** | **47** | **14** | **61** | **6 Yes / 2 No** | *Zero cross-DB FKs · Zero shared write tables* |
 
 *(Note: `notification-service` is explicitly deferred to post-MVP `M11` per [ADR-002](../architecture/architecture-decisions.md#adr-002) and owns no MVP database.)*
 
 ---
 
-## 2. Master Table Inventory (45 Core Domain Tables Across 7 Databases)
+## 2. Master Table Inventory (47 Core Domain Tables Across 7 Databases)
 
 ### 2.1 `identity_db` (`identity-service`) — 7 Domain Tables (+ 2 Messaging)
 
@@ -44,7 +44,7 @@
 | `data_rights_requests` | `DataRightsOrchestration` Root | Mutable (`version`) until complete | Yes (`user_id`) | Retained per compliance window (`OQ-21`, `OQ-22`) | `PK(id)`; `FK → users(id)`; `UNIQUE(idempotency_key)`; `CHECK(request_type IN ('EXPORT','DELETION'))` | `IAM-06`, `PAC-04`, `OQ-20`, `OQ-21` |
 | `data_rights_service_tasks` | `DataRightsOrchestration` Child | Mutable per service ack | Via parent | Cascade with request | `PK(id)`; `FK → data_rights_requests(id)`; `UNIQUE(request_id, target_service)` | `IAM-06`, `PAC-04`, `ADR-005` |
 
-### 2.2 `consent_audit_db` (`consent-service`) — 5 Domain Tables (+ 2 Messaging)
+### 2.2 `consent_audit_db` (`consent-service`) — 6 Domain Tables (+ 2 Messaging)
 
 | Table | Aggregate / Role | Mutability | User-Scoped | Deletion / Retention | Key Constraints & Same-DB FKs | BRD / BR / AC / ADR / OQ Trace |
 |---|---|---|---|---|---|---|
@@ -53,6 +53,7 @@
 | `external_connections` | `ExternalConnectionVault` Root | Mutable (`version`) | Yes (`user_id`) | Marked `REVOKED` / disconnected; audit retained | `PK(id)`; `FK → consent_records(id) ON DELETE RESTRICT`; partial unique active `(user_id, provider_code)` | `PORT-01`, `PORT-08`, `MCP-02`, `MCP-06`, `MCP-07`, `BR-03`, `OQ-06` |
 | `encrypted_token_secrets` | `ExternalConnectionVault` Child (1:0..1) | Rotatable | Yes (`user_id`) | **Immediate physical delete + cryptographic erasure on revoke / `IAM-06`** | `PK(connection_id)`; `FK → external_connections(id) ON DELETE CASCADE`; `CHECK(octet_length(iv) = 12)`; KMS envelope ciphertext only | `PORT-08`, `MCP-07`, `A-SEC-09`, `A-MCS-01`, `A-MCS-02`, `AC-07`, `AC-15`, `ADR-008` |
 | `audit_events` | `ImmutableAuditLog` | **Strictly Immutable** | Nullable `user_id` | `REVOKE UPDATE, DELETE`; pseudonymized / retained per `OQ-21`/`22`/`54` | `PK(id)` (matches event ID); `CHECK(outcome IN ('SUCCESS','DENIED','FAILURE'))`; scrubbed `redacted_metadata` only | `A-SEC-10`, `A-MCS-07`, `AC-15`, `AC-18`, `ADR-008`, `OQ-22`, `OQ-54` |
+| `oauth_auth_states` | `OAuthAuthState` *(Ephemeral PKCE — `PF-04`)* | Single-use (`consumed_at`) | Yes (`user_id`) | Pruned after 10 min TTL / hard-delete on `IAM-06` | `PK(state_hash)`; `FK → consent_records(id) CASCADE`; KMS-encrypted `code_verifier` + 12-byte IV | `PORT-01`, `MCP-02`, `ADR-005`, `DMD-016`, `OQ-06` |
 
 ### 2.3 `expense_db` (`expense-service`) — 7 Domain Tables (+ 2 Messaging)
 
@@ -100,7 +101,7 @@
 | `article_bookmarks` | `UserBookmark` Root | Append/delete | Yes (`user_id`) | Hard-delete by user or `IAM-06` | `PK(id)`; `FK → news_articles(id) CASCADE`; `UNIQUE(user_id, article_id)` | `NEWS-09`, `BR-01`, `AC-02` |
 | `article_relevance_matches` | `RelevanceMatch` Cache | Refreshable | Yes (`user_id`) | Hard-delete on `IAM-06`; `HOLDING_REF` cleared on `consent.revoked.v1` | `PK(id)`; `FK → news_articles(id) CASCADE`; `match_reason NOT NULL`; **`CHECK(causal_claim = FALSE)`**; `UNIQUE(user_id, article_id, match_source, matched_symbol)` | `NEWS-05`, `BR-11`, `AC-10`, `OQ-40` |
 
-### 2.7 `ai_cfo_db` (`ai-cfo-service`) — 7 Domain Tables (+ 2 Messaging)
+### 2.7 `ai_cfo_db` (`ai-cfo-service`) — 8 Domain Tables (+ 2 Messaging)
 
 | Table | Aggregate / Role | Mutability | User-Scoped | Deletion / Retention | Key Constraints & Same-DB FKs | BRD / BR / AC / ADR / OQ Trace |
 |---|---|---|---|---|---|---|
@@ -111,6 +112,7 @@
 | `memory_consent_logs` | `FinancialMemory` Child | **Strictly Immutable** | Yes (`user_id`) | Physical purge on `IAM-06` (audit mirrored in `consent_audit_db`) | `PK(id)`; `FK → financial_memories(id) CASCADE`; `CHECK(consent_action IN (...))` | `A-MEM-02`, `A-MEM-04`, `AC-14`, `PAC-17` |
 | `model_usage_records` | `ModelUsageAccounting` | **Strictly Immutable** | Yes (`user_id`) | Anonymize `user_id` on `IAM-06` if billing retention required (`OQ-22`) | `PK(id)`; optional FKs to `conversations`/`chat_messages` (`SET NULL`); `CHECK(billing_tier IN ('PAID_TIER','DEV_SYNTHETIC'))`; `estimated_cost_usd NUMERIC(12,6)` | `DEC-09`, `DEC-11`, `A-OBS-03`, `R-08`, `R-16`, `OQ-13`, `OQ-45` |
 | `ai_safety_audits` | `AiSafetyAudit` | **Strictly Immutable** | Yes (`user_id`) | Anonymize `user_id` on `IAM-06` if security retention required (`OQ-22`) | `PK(id)`; optional `FK → chat_messages(id) SET NULL`; `CHECK(check_type IN (...))`; `CHECK(outcome IN ('PASSED','BLOCKED_FALLBACK','FLAGGED'))` | `AI-12`, `AI-16`, `BR-13`, `A-SEC-18`–`25`, `A-AIQ-01`–`04`, `AC-11`, `AC-15`, `OQ-44`, `OQ-46` |
+| `ai_user_preferences` | `AiUserPreferences` *(Reconciled `PF-03`)* | Mutable (`version`) | Self (`user_id` PK) | Hard-delete on `IAM-06` | `PK(user_id)`; `memory_enabled BOOLEAN`, `default_history_enabled BOOLEAN` | `AI-07`, `A-MEM-04`, `AC-14`, `DMD-015`, `OQ-43` |
 
 ---
 

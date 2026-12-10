@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/identity-session-revoked.v1.schema.json",
+  "title": "identity.session.revoked.v1",
+  "description": "Conditional optional event emitted by identity-service to propagate revoked access-token jti entries if api-gateway is deployed without shared Redis id:rev:* access (IAM-03).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "identity.session.revoked.v1" },
+        "producer": { "const": "identity-service" },
+        "userId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sessionId",
+            "revokedAccessJtis",
+            "revokedReason",
+            "expiresAt"
+          ],
+          "properties": {
+            "sessionId": { "type": "string", "format": "uuid" },
+            "revokedAccessJtis": {
+              "type": "array",
+              "items": { "type": "string", "format": "uuid" }
+            },
+            "revokedReason": {
+              "type": "string",
+              "enum": [
+                "USER_LOGOUT",
+                "REVOKE_ALL",
+                "PASSWORD_RESET",
+                "TOKEN_REUSE_DETECTED",
+                "ACCOUNT_DELETION"
+              ]
+            },
+            "expiresAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

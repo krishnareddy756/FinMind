@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Source | BRD v1.0 (all sections, especially §17, §18, Appendix B), analyst review, and [Decision Register](../decisions/decision-register.md) |
-| Status | **SDD Phase 1 Architecture Complete — Unresolved Questions Retained Without Silent Resolution (10 Dec 2026)** |
+| Status | **SDD Phases 1–4 Specifications Complete — All 54 Unresolved Questions Retained Without Silent Resolution (10 Dec 2026)** |
 
 ## 1. How to read this document
 

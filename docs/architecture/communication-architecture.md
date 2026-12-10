@@ -61,8 +61,10 @@ flowchart LR
     PUB["Producing Services<br/>(Transactional Outbox)"] -->|"AMQP Publish<br/>(routing key: domain.entity.action.v1)"| EX(("Topic Exchange:<br/>finmind.events"))
 
     EX -->|"audit.event.v1"| Q_AUD["Queue: q.consent.audit-events"]
+    EX -->|"consent.granted.v1"| Q_CGR_P["Queue: q.portfolio.consent-granted"]
     EX -->|"consent.revoked.v1"| Q_CREV_P["Queue: q.portfolio.consent-revoked"]
     EX -->|"consent.revoked.v1"| Q_CREV_A["Queue: q.analytics.consent-revoked"]
+    EX -->|"consent.revoked.v1"| Q_CREV_N["Queue: q.news.consent-revoked (PF-01)"]
     EX -->|"expense.transactions.changed.v1"| Q_EXP_A["Queue: q.analytics.expense-changed"]
     EX -->|"portfolio.snapshot.updated.v1"| Q_PORT_A["Queue: q.analytics.portfolio-updated"]
     EX -->|"portfolio.sync.requested.v1"| Q_SYNC["Queue: q.portfolio.sync-worker"]
@@ -79,13 +81,15 @@ flowchart LR
 |---|---|---|---|
 | `audit.event.v1` | All 7 domain services | `consent-service` | High-volume compliance writes decoupled from user latency; durable buffering (`A-MCS-07`). |
 | `consent.granted.v1` | `consent-service` | `portfolio-service` | Triggers initial background portfolio sync after user grants OAuth consent (`Journey 9.2`). |
-| `consent.revoked.v1` | `consent-service` | `portfolio-service`, `analytics-service` | Decoupled multi-service cleanup & cache purge upon provider disconnect (`PORT-08`, `MCP-07`). |
+| `consent.revoked.v1` | `consent-service` | `portfolio-service`, `analytics-service`, `news-service` *(reconciled `PF-01`)* | Decoupled multi-service cleanup, cache purge, and `HOLDING_REF` match clearing upon provider disconnect (`PORT-08`, `MCP-07`, `NEWS-05`). |
 | `expense.transactions.changed.v1` | `expense-service` | `analytics-service` | Asynchronous refresh/invalidation of dashboard read projections after CRUD or CSV commit. |
 | `portfolio.snapshot.updated.v1` | `portfolio-service` | `analytics-service` | Updates consolidated dashboard portfolio & net-worth projections after background sync. |
 | `portfolio.sync.requested.v1` | `portfolio-service` | `portfolio-service` | Offloads slow external MCP calls & rate-limit backoff off synchronous HTTP threads (`MCP-05`). |
 | `identity.session.revoked.v1` | `identity-service` | `api-gateway` *(optional if not reading shared Redis)* | Fast propagation of explicit sign-out / session revocation (`IAM-03`). |
 | `identity.user.deletion-requested.v1` / `identity.user.export-requested.v1` | `identity-service` | `consent-service`, `expense-service`, `analytics-service`, `portfolio-service`, `news-service`, `ai-cfo-service` | Cross-service multi-DB saga (`IAM-06`) requiring durable retries and verifiable completion across 7 PostgreSQL DBs. |
-| `datarights.service-deletion.completed.v1` / `datarights.service-export.completed.v1` | Each data-owning service | `identity-service` | Reports per-service saga completion back to `DataRightsRequest` coordinator. |
+| `datarights.service-deletion.completed.v1` / `datarights.service-export.completed.v1` | All 6 downstream services *(incl. `analytics-service` symmetrically — `PF-02`)* | `identity-service` | Reports per-service saga completion back to `DataRightsRequest` coordinator. |
+
+*(Reconciled in Phase 3/4 `PF-05`: These **10 mandatory events + 1 conditional event** (`identity.session.revoked.v1`) implement exactly **6 canonical asynchronous workflows** — Audit Ingestion, Consent Grant/Revocation Cleanup, Dashboard Projection Refresh, Portfolio Background Sync, Account Data Export, and Account Deletion. See [rabbitmq-event-catalog.md](../api-contracts/rabbitmq-event-catalog.md).)*
 
 ### 4.3 Event Envelope, Versioning, and Transactional Outbox
 - **Standard Envelope Fields:** `eventId` (UUIDv4, idempotency key), `eventType`, `schemaVersion` (`v1`), `occurredAt` (UTC ISO-8601), `producer`, `correlationId`, `traceparent`, `userId` (UUID), and minimal `payload` (**strictly excluding raw secrets, tokens, or unnecessary sensitive financial arrays** — carry entity/period IDs wherever practical per `A-SEC-10` / `A-OBS-06`).

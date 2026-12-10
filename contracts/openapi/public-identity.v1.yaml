@@ -1,0 +1,611 @@
+openapi: 3.1.0
+info:
+  title: FinMind Identity Service Public API
+  version: 1.0.0
+  summary: Authentication, Google OIDC, JWKS discovery, session revocation, user profile, and IAM-06 data rights endpoints exposed via api-gateway.
+servers:
+  - url: https://api.finmind.app
+    description: Production API Gateway
+  - url: http://localhost:8080
+    description: Local Docker API Gateway
+tags:
+  - name: Discovery
+  - name: Authentication
+  - name: Profile
+  - name: Sessions
+  - name: DataRights
+
+paths:
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      tags: [Discovery]
+      summary: Retrieve public JSON Web Key Set for JWT verification (ADR-007)
+      responses:
+        "200":
+          description: Active public signing keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      required: [kty, kid, use, alg]
+                      properties:
+                        kty: { type: string }
+                        kid: { type: string }
+                        use: { type: string }
+                        alg: { type: string }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/register:
+    post:
+      operationId: registerUser
+      tags: [Authentication]
+      summary: Register account with email and password (IAM-01)
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+        - $ref: './common-components.v1.yaml#/components/parameters/OptionalIdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        "201":
+          description: Account created pending email verification
+          headers:
+            X-Correlation-Id: { $ref: './common-components.v1.yaml#/components/headers/X-Correlation-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/login:
+    post:
+      operationId: loginWithPassword
+      tags: [Authentication]
+      summary: Authenticate with email and password (IAM-01)
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        "200":
+          description: Authenticated token response
+          headers:
+            X-Correlation-Id: { $ref: './common-components.v1.yaml#/components/headers/X-Correlation-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokenResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshAccessToken
+      tags: [Authentication]
+      summary: Rotate refresh token and issue fresh access JWT (IAM-03, ADR-007)
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                refreshToken: { type: string, writeOnly: true, minLength: 32, maxLength: 512 }
+      responses:
+        "200":
+          description: Rotated token pair
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokenResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      tags: [Authentication]
+      summary: Sign out current session and denylist access token jti (IAM-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/CorrelationIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                sessionId: { type: string, format: uuid }
+      responses:
+        "204": { description: Session revoked }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/verify-email:
+    post:
+      operationId: verifyEmail
+      tags: [Authentication]
+      summary: Consume single-use email verification token (IAM-01, IAM-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, writeOnly: true, minLength: 32, maxLength: 256 }
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [emailVerified, verifiedAt]
+                properties:
+                  emailVerified: { type: boolean }
+                  verifiedAt: { type: string, format: date-time }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/verify-email/resend:
+    post:
+      operationId: resendVerificationEmail
+      tags: [Authentication]
+      summary: Request fresh email verification link (IAM-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+      responses:
+        "202":
+          description: Non-enumerating acceptance response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedMessage' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      tags: [Authentication]
+      summary: Request single-use time-limited password recovery token (IAM-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 320 }
+      responses:
+        "202":
+          description: Non-enumerating acceptance response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedMessage' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      tags: [Authentication]
+      summary: Confirm password reset and revoke all active sessions (IAM-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, newPassword]
+              properties:
+                token: { type: string, writeOnly: true, minLength: 32, maxLength: 256 }
+                newPassword: { type: string, writeOnly: true, minLength: 12, maxLength: 128 }
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passwordUpdated, sessionsRevoked]
+                properties:
+                  passwordUpdated: { type: boolean }
+                  sessionsRevoked: { type: boolean }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/oauth/google:
+    post:
+      operationId: authenticateWithGoogle
+      tags: [Authentication]
+      summary: Sign in or register using Google OAuth 2.0 / OIDC PKCE (IAM-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleOAuthRequest' }
+      responses:
+        "200":
+          description: Authenticated existing user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokenResponse' }
+        "201":
+          description: Registered and authenticated new user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokenResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/auth/oauth/google/link:
+    post:
+      operationId: linkGoogleIdentity
+      tags: [Authentication]
+      summary: Link Google OIDC identity after verified email ownership (IAM-02, OQ-18)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleOAuthRequest' }
+      responses:
+        "200":
+          description: Google identity linked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provider, linked, linkedAt]
+                properties:
+                  provider: { type: string, enum: [GOOGLE_OIDC] }
+                  linked: { type: boolean }
+                  linkedAt: { type: string, format: date-time }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/profile:
+    get:
+      operationId: getMyProfile
+      tags: [Profile]
+      summary: Get authenticated user's profile and currency/timezone preferences (IAM-04)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: User profile
+          headers:
+            ETag: { $ref: './common-components.v1.yaml#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfileResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateMyProfile
+      tags: [Profile]
+      summary: Update profile display name, locale, timeZone, or preferredCurrency (IAM-04)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProfileRequest' }
+      responses:
+        "200":
+          description: Updated user profile
+          headers:
+            ETag: { $ref: './common-components.v1.yaml#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfileResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/sessions:
+    get:
+      operationId: listMySessions
+      tags: [Sessions]
+      summary: List active login sessions for authenticated user (IAM-03)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RefreshSessionDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    delete:
+      operationId: revokeOtherSessions
+      tags: [Sessions]
+      summary: Revoke all other active sessions for authenticated user (IAM-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: includeCurrent
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Revocation count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revokedCount]
+                properties:
+                  revokedCount: { type: integer, minimum: 0 }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/sessions/{sessionId}:
+    delete:
+      operationId: revokeSessionById
+      tags: [Sessions]
+      summary: Revoke a single active session (IAM-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Session revoked }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/export-requests:
+    post:
+      operationId: createDataExportRequest
+      tags: [DataRights]
+      summary: Initiate asynchronous cross-service IAM-06 personal data export saga
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                exportFormat: { type: string, enum: [JSON_BUNDLE, CSV_ZIP], default: JSON_BUNDLE }
+      responses:
+        "202":
+          description: Export saga accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataRightsRequestResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/export-requests/{requestId}:
+    get:
+      operationId: getDataExportRequest
+      tags: [DataRights]
+      summary: Check cross-service export saga status and download link (IAM-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Export request status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataRightsRequestResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/me/deletion-requests:
+    post:
+      operationId: createAccountDeletionRequest
+      tags: [DataRights]
+      summary: Initiate auditable cross-service IAM-06 account deletion saga
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmationText]
+              properties:
+                confirmationText: { type: string, const: "DELETE MY ACCOUNT" }
+                currentPassword: { type: string, writeOnly: true, maxLength: 128 }
+      responses:
+        "202":
+          description: Deletion saga initiated and active sessions revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataRightsRequestResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    AcceptedMessage:
+      type: object
+      additionalProperties: false
+      required: [status, message]
+      properties:
+        status: { type: string, const: ACCEPTED }
+        message: { type: string }
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, displayName, tosVersion]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        password: { type: string, writeOnly: true, minLength: 12, maxLength: 128 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        locale: { type: string, default: en-IN, maxLength: 16 }
+        timeZone: { type: string, default: Asia/Kolkata, maxLength: 64 }
+        preferredCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        tosVersion: { type: string, minLength: 1, maxLength: 32 }
+    RegisterResponse:
+      type: object
+      additionalProperties: false
+      required: [userId, email, emailVerified, accountStatus, profile, createdAt]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        emailVerified: { type: boolean }
+        accountStatus: { type: string, enum: [PENDING_VERIFICATION, ACTIVE, LOCKED, DELETION_PENDING, DELETED] }
+        profile: { $ref: '#/components/schemas/UserProfileResponse' }
+        createdAt: { type: string, format: date-time }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        password: { type: string, writeOnly: true, minLength: 1, maxLength: 128 }
+    GoogleOAuthRequest:
+      type: object
+      additionalProperties: false
+      required: [authorizationCode, codeVerifier, redirectUri]
+      properties:
+        authorizationCode: { type: string, writeOnly: true, minLength: 1, maxLength: 1024 }
+        codeVerifier: { type: string, writeOnly: true, minLength: 43, maxLength: 128 }
+        redirectUri: { type: string, format: uri, maxLength: 512 }
+        tosVersion: { type: string, maxLength: 32 }
+    AuthTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, expiresInSeconds, sessionId, user]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresInSeconds: { type: integer, minimum: 60 }
+        sessionId: { type: string, format: uuid }
+        isNewUser: { type: boolean }
+        user: { $ref: '#/components/schemas/UserProfileResponse' }
+    UserProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [userId, email, emailVerified, accountStatus, displayName, locale, timeZone, preferredCurrency, linkedProviders, version, createdAt, updatedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        emailVerified: { type: boolean }
+        accountStatus: { type: string, enum: [PENDING_VERIFICATION, ACTIVE, LOCKED, DELETION_PENDING, DELETED] }
+        displayName: { type: string }
+        locale: { type: string }
+        timeZone: { type: string }
+        preferredCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        linkedProviders:
+          type: array
+          items: { type: string, enum: [LOCAL_PASSWORD, GOOGLE_OIDC] }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        locale: { type: string, minLength: 2, maxLength: 16 }
+        timeZone: { type: string, minLength: 1, maxLength: 64 }
+        preferredCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    RefreshSessionDto:
+      type: object
+      additionalProperties: false
+      required: [sessionId, isCurrent, expiresAt, createdAt]
+      properties:
+        sessionId: { type: string, format: uuid }
+        userAgentSummary: { type: [string, "null"] }
+        ipPrefix: { type: [string, "null"] }
+        isCurrent: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    DataRightsServiceTaskDto:
+      type: object
+      additionalProperties: false
+      required: [targetService, status, updatedAt]
+      properties:
+        targetService: { type: string }
+        status: { type: string, enum: [PENDING, COMPLETED, FAILED] }
+        errorCode: { type: [string, "null"] }
+        updatedAt: { type: string, format: date-time }
+    DataRightsRequestResponse:
+      type: object
+      additionalProperties: false
+      required: [requestId, requestType, status, serviceTasks, requestedAt]
+      properties:
+        requestId: { type: string, format: uuid }
+        requestType: { type: string, enum: [EXPORT, DELETION] }
+        status: { type: string, enum: [REQUESTED, IN_PROGRESS, COMPLETED, FAILED] }
+        exportFormat: { type: [string, "null"], enum: [JSON_BUNDLE, CSV_ZIP, null] }
+        downloadUrl: { type: [string, "null"], format: uri }
+        gracePeriodEndsAt: { type: [string, "null"], format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+        serviceTasks:
+          type: array
+          items: { $ref: '#/components/schemas/DataRightsServiceTaskDto' }
+        requestedAt: { type: string, format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }

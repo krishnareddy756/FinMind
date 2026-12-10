@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.finmind.app/events/datarights-service-deletion-completed.v1.schema.json",
+  "title": "datarights.service-deletion.completed.v1",
+  "description": "Per-service verifiable account-deletion proof consumed by identity-service to update data_rights_service_tasks (IAM-06, PAC-04).",
+  "allOf": [
+    { "$ref": "event-envelope.v1.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "datarights.service-deletion.completed.v1" },
+        "userId": { "type": "string", "format": "uuid" },
+        "causationId": { "type": "string", "format": "uuid" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requestId",
+            "sourceService",
+            "status",
+            "purgedEntitiesSummary",
+            "statutoryRetainedNote",
+            "errorCode",
+            "completedAt"
+          ],
+          "properties": {
+            "requestId": { "type": "string", "format": "uuid" },
+            "sourceService": {
+              "type": "string",
+              "enum": [
+                "consent-service",
+                "expense-service",
+                "analytics-service",
+                "portfolio-service",
+                "news-service",
+                "ai-cfo-service"
+              ]
+            },
+            "status": { "type": "string", "enum": ["COMPLETED", "FAILED"] },
+            "purgedEntitiesSummary": {
+              "type": "object",
+              "additionalProperties": { "type": "integer", "minimum": 0 }
+            },
+            "statutoryRetainedNote": { "type": ["string", "null"], "maxLength": 300 },
+            "errorCode": { "type": ["string", "null"], "maxLength": 64 },
+            "completedAt": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  ]
+}

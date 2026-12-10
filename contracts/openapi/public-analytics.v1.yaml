@@ -1,0 +1,470 @@
+openapi: 3.1.0
+info:
+  title: FinMind Dashboard & Analytics Public API
+  version: 1.0.0
+  summary: Consolidated Financial Overview Dashboard, deterministic cash-flow/savings/net-worth analytics, MoM spending comparisons, and sourced FX provenance (BR-05, BR-09, BR-15).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: Dashboard
+  - name: Analytics
+
+paths:
+  /api/v1/dashboard/overview:
+    get:
+      operationId: getDashboardOverview
+      tags: [Dashboard]
+      summary: Consolidated financial overview with per-source availability and freshness (DASH-01, DASH-02, DASH-08)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PeriodYmQuery'
+        - $ref: '#/components/parameters/FromDateQuery'
+        - $ref: '#/components/parameters/ToDateQuery'
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Consolidated overview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardOverviewResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/dashboard/cash-flow:
+    get:
+      operationId: getDashboardCashFlow
+      tags: [Dashboard]
+      summary: Recorded income, expenses, transfers, refunds, investment contributions, and net cash flow (DASH-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PeriodYmQuery'
+        - $ref: '#/components/parameters/FromDateQuery'
+        - $ref: '#/components/parameters/ToDateQuery'
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Cash flow summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashFlowWidgetResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/dashboard/savings:
+    get:
+      operationId: getDashboardSavings
+      tags: [Dashboard]
+      summary: Period savings amount and rate with explicit calculation formula disclosure (DASH-04, OQ-26)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PeriodYmQuery'
+        - $ref: '#/components/parameters/FromDateQuery'
+        - $ref: '#/components/parameters/ToDateQuery'
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Savings summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavingsWidgetResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/dashboard/trends:
+    get:
+      operationId: getDashboardTrends
+      tags: [Dashboard]
+      summary: Income/expense and portfolio historical trends with currency and freshness (DASH-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: granularity
+          in: query
+          schema: { type: string, enum: [MONTHLY, WEEKLY], default: MONTHLY }
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Trend chart series
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrendsResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/dashboard/allocation:
+    get:
+      operationId: getDashboardAllocation
+      tags: [Dashboard]
+      summary: Portfolio allocation breakdown with explicit UNCLASSIFIED bucket (DASH-05, PORT-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: groupBy
+          in: query
+          schema: { type: string, enum: [ASSET_CLASS, INSTRUMENT, SECTOR], default: ASSET_CLASS }
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Allocation buckets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllocationWidgetResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/dashboard/net-worth:
+    get:
+      operationId: getDashboardNetWorth
+      tags: [Dashboard]
+      summary: Assets, liabilities, and net-worth components with explicit PARTIAL completeness (DASH-07, BR-05)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ReportingCurrencyQuery'
+      responses:
+        "200":
+          description: Net worth overview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NetWorthResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/analytics/spending-comparison:
+    get:
+      operationId: getSpendingComparison
+      tags: [Analytics]
+      summary: Month-over-month spending comparison with incomplete-period disclosure (EXP-10, PAC-09)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: currentPeriodYm
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: baselinePeriodYm
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        - name: currency
+          in: query
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Deterministic period comparison
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SpendingComparisonResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/analytics/fx-rates:
+    get:
+      operationId: getFxRate
+      tags: [Analytics]
+      summary: Retrieve latest sourced FX rate metadata or explicit FX_UNAVAILABLE status (BR-15, OQ-12)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: baseCurrency
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        - name: quoteCurrency
+          in: query
+          required: true
+          schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+      responses:
+        "200":
+          description: Sourced FX metadata or unavailable disclosure
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FxRateLookupResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  parameters:
+    PeriodYmQuery:
+      name: periodYm
+      in: query
+      schema: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+    FromDateQuery:
+      name: fromDate
+      in: query
+      schema: { type: string, format: date }
+    ToDateQuery:
+      name: toDate
+      in: query
+      schema: { type: string, format: date }
+    ReportingCurrencyQuery:
+      name: reportingCurrency
+      in: query
+      schema: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+  schemas:
+    CurrencyCashFlowTotals:
+      type: object
+      additionalProperties: false
+      required: [currency, totalIncome, totalExpenses, totalRefunds, totalTransfers, totalInvestmentContributions, netCashFlow, transactionCount]
+      properties:
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        totalIncome: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        totalExpenses: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        totalRefunds: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        totalTransfers: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        totalInvestmentContributions: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        netCashFlow: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+        transactionCount: { type: integer, minimum: 0 }
+    CashFlowWidgetResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, periodStart, periodEnd, isPeriodComplete, reportingCurrency, fxConversion, totalsByCurrency, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        totalsByCurrency:
+          type: array
+          items: { $ref: '#/components/schemas/CurrencyCashFlowTotals' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    SavingsByCurrencyDto:
+      type: object
+      additionalProperties: false
+      required: [currency, incomeAmount, expenseAmount, savingsAmount, savingsRatePct]
+      properties:
+        currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        incomeAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        expenseAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+        savingsAmount: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+        savingsRatePct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+    SavingsWidgetResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, periodStart, periodEnd, reportingCurrency, savingsByCurrency, calculationDisclosure, fxConversion, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        savingsByCurrency:
+          type: array
+          items: { $ref: '#/components/schemas/SavingsByCurrencyDto' }
+        calculationDisclosure: { $ref: './common-components.v1.yaml#/components/schemas/CalculationDisclosure' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    PortfolioHeadlineWidget:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, totalCurrentValue, totalInvestedValue, totalUnrealizedPnl, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        totalCurrentValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        totalInvestedValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        totalUnrealizedPnl: { $ref: './common-components.v1.yaml#/components/schemas/NullableSignedDecimalString' }
+        returnPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        returnMethod: { type: [string, "null"] }
+        currencySubtotals:
+          type: array
+          items: { $ref: './common-components.v1.yaml#/components/schemas/Money' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    NetWorthComponentDto:
+      type: object
+      additionalProperties: false
+      required: [componentKind, assetClass, sourceService, originalMoney, isStale, retrievedAt]
+      properties:
+        componentKind: { type: string, enum: [ASSET, LIABILITY] }
+        assetClass: { type: string }
+        sourceService: { type: string }
+        sourceProvider: { type: [string, "null"] }
+        originalMoney: { $ref: './common-components.v1.yaml#/components/schemas/Money' }
+        convertedMoney:
+          oneOf:
+            - { $ref: './common-components.v1.yaml#/components/schemas/Money' }
+            - { type: "null" }
+        isStale: { type: boolean }
+        valuationAt: { type: [string, "null"], format: date-time }
+        retrievedAt: { type: string, format: date-time }
+    NetWorthResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, snapshotDate, reportingCurrency, completenessStatus, missingCategories, totalAssets, totalLiabilities, netWorthAmount, components, fxConversion]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        snapshotDate: { type: string, format: date }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        completenessStatus: { type: string, enum: [PARTIAL, COMPLETE] }
+        missingCategories:
+          type: array
+          items: { type: string }
+        totalAssets: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        totalLiabilities: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        netWorthAmount: { $ref: './common-components.v1.yaml#/components/schemas/NullableSignedDecimalString' }
+        components:
+          type: array
+          items: { $ref: '#/components/schemas/NetWorthComponentDto' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        disclosure: { type: [string, "null"] }
+    DashboardOverviewResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, isPartial, periodStart, periodEnd, reportingCurrency, isPeriodComplete, cashFlowWidget, savingsWidget, portfolioWidget, netWorthWidget, fxConversion, sourceFreshness, failedSources]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        isPartial: { type: boolean }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+        cashFlowWidget: { $ref: '#/components/schemas/CashFlowWidgetResponse' }
+        savingsWidget: { $ref: '#/components/schemas/SavingsWidgetResponse' }
+        portfolioWidget: { $ref: '#/components/schemas/PortfolioHeadlineWidget' }
+        netWorthWidget: { $ref: '#/components/schemas/NetWorthResponse' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        sourceFreshness:
+          type: array
+          items: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+        failedSources:
+          type: array
+          items: { type: string }
+    TrendsResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, fromDate, toDate, granularity, reportingCurrency, cashFlowSeries, portfolioSeries, fxConversion, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        fromDate: { type: string, format: date }
+        toDate: { type: string, format: date }
+        granularity: { type: string, enum: [MONTHLY, WEEKLY] }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        cashFlowSeries:
+          type: array
+          items:
+            type: object
+            required: [periodKey, periodStart, periodEnd, isPeriodComplete, currency, income, expenses, netCashFlow]
+            properties:
+              periodKey: { type: string }
+              periodStart: { type: string, format: date }
+              periodEnd: { type: string, format: date }
+              isPeriodComplete: { type: boolean }
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              income: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              expenses: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              netCashFlow: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+        portfolioSeries:
+          type: object
+          required: [dataStatus, points]
+          properties:
+            dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+            points:
+              type: array
+              items:
+                type: object
+                required: [snapshotDate, currency, currentValue]
+                properties:
+                  snapshotDate: { type: string, format: date }
+                  currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+                  currentValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    AllocationWidgetResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, groupBy, reportingCurrency, fxConversion, totalValue, buckets, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        groupBy: { type: string, enum: [ASSET_CLASS, INSTRUMENT, SECTOR] }
+        reportingCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        fxConversion: { $ref: './common-components.v1.yaml#/components/schemas/FxConversionMetadata' }
+        totalValue: { $ref: './common-components.v1.yaml#/components/schemas/NullableNonNegativeDecimalString' }
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [key, label, isUnclassified, currency, amount, weightPct]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              isUnclassified: { type: boolean }
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              amount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              weightPct: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    PeriodWindowMeta:
+      type: object
+      additionalProperties: false
+      required: [periodYm, periodStart, periodEnd, isPeriodComplete]
+      properties:
+        periodYm: { $ref: './common-components.v1.yaml#/components/schemas/PeriodYm' }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        isPeriodComplete: { type: boolean }
+        coverageDisclosure: { type: [string, "null"] }
+    SpendingComparisonResponse:
+      type: object
+      additionalProperties: false
+      required: [dataStatus, currentPeriod, baselinePeriod, currencyComparisons, calculationDisclosure, freshness]
+      properties:
+        dataStatus: { $ref: './common-components.v1.yaml#/components/schemas/DataAvailabilityStatus' }
+        currentPeriod: { $ref: '#/components/schemas/PeriodWindowMeta' }
+        baselinePeriod: { $ref: '#/components/schemas/PeriodWindowMeta' }
+        currencyComparisons:
+          type: array
+          items:
+            type: object
+            required: [currency, currentTotal, baselineTotal, absoluteDelta, percentageDelta, categoryDeltas]
+            properties:
+              currency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+              currentTotal: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              baselineTotal: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+              absoluteDelta: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+              percentageDelta: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+              categoryDeltas:
+                type: array
+                items:
+                  type: object
+                  required: [categoryId, categoryName, currentAmount, baselineAmount, absoluteDelta, percentageDelta]
+                  properties:
+                    categoryId: { type: string, format: uuid }
+                    categoryName: { type: string }
+                    currentAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+                    baselineAmount: { $ref: './common-components.v1.yaml#/components/schemas/NonNegativeDecimalString' }
+                    absoluteDelta: { $ref: './common-components.v1.yaml#/components/schemas/SignedDecimalString' }
+                    percentageDelta: { $ref: './common-components.v1.yaml#/components/schemas/PercentDecimalString' }
+        calculationDisclosure: { $ref: './common-components.v1.yaml#/components/schemas/CalculationDisclosure' }
+        freshness: { $ref: './common-components.v1.yaml#/components/schemas/FreshnessMetadata' }
+    FxRateLookupResponse:
+      type: object
+      additionalProperties: false
+      required: [fxStatus, baseCurrency, quoteCurrency, rate, rateSource, effectiveAt, retrievedAt]
+      properties:
+        fxStatus: { type: string, enum: [CONVERTED, FX_UNAVAILABLE_PER_CURRENCY_ONLY] }
+        baseCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        quoteCurrency: { $ref: './common-components.v1.yaml#/components/schemas/CurrencyCode' }
+        rate:
+          type: [string, "null"]
+          pattern: '^(?!0+(\.0+)?$)\d{1,10}(\.\d{1,8})?$'
+        rateSource: { type: [string, "null"] }
+        effectiveAt: { type: [string, "null"], format: date-time }
+        retrievedAt: { type: [string, "null"], format: date-time }
+        disclosure: { type: [string, "null"] }

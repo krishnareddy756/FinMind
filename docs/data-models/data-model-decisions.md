@@ -1,4 +1,4 @@
-# FinMind — Data Model Decisions (`DMD-001`–`DMD-014`) and Unresolved Governance Register
+# FinMind — Data Model Decisions (`DMD-001`–`DMD-016`) and Unresolved Governance Register
 
 | Field | Value |
 |---|---|
@@ -27,6 +27,8 @@
 | [DMD-012](#dmd-012) | Copyright-Safe Metadata-Only News Storage, Untrusted Flag & Non-Causal Matching | **Approved (BRD Rules) / Proposed (Schema)** | `DEC-15`, `NEWS-02`, `NEWS-05`, `BR-11`, `A-NMC-02`, `A-NMC-05`, `AC-09`, `AC-10`, `OQ-08`, `OQ-09` |
 | [DMD-013](#dmd-013) | DB-Enforced Explicit User Approval for Financial Memories & Redacted Tool Logs | **Proposed** | `AI-07`, `A-MEM-01`–`05`, `AC-14`, `PAC-17`, `OQ-42`, `OQ-43` |
 | [DMD-014](#dmd-014) | Tenant-First Composite Indexing, Keyset Pagination & Deferred Partitioning (`> 50M` Rows) | **Proposed** | `BR-01`, `A-SEC-03`, `A-NFR-01`, `A-NFR-03`, `OQ-05` |
+| [DMD-015](#dmd-015) | Per-User Global AI Memory & History Settings Table (`ai_user_preferences` — `PF-03`) | **Proposed** | `AI-07`, `A-MEM-04`, `AC-14`, `OQ-43` |
+| [DMD-016](#dmd-016) | Ephemeral KMS-Encrypted OAuth 2.1 PKCE State Table (`oauth_auth_states` — `PF-04`) | **Proposed** | `PORT-01`, `MCP-02`, `ADR-005`, `ADR-008`, `OQ-06` |
 
 ---
 
@@ -183,6 +185,22 @@
 - **Rationale:** Delivers predictable sub-second user-scoped lookups while avoiding speculative operational complexity during MVP (`M1`–`M9`).
 - **Consequences:** Phase 3 REST APIs for transactions, news feeds, chat transcripts, and audit logs should specify cursor/keyset pagination parameters rather than unbounded `OFFSET`.
 
+### <a id="dmd-015"></a>DMD-015 — Per-User Global AI Memory & History Settings Table (`ai_user_preferences` — `PF-03`)
+- **Status:** `Proposed` *(preserves `OQ-43` for Product-Owner sign-off on history opt-out UX)*
+- **Context:** Phase 3 preflight (`PF-03`) noted that `ai_cfo_db` supported per-item `financial_memories.approval_status = 'DISABLED'` and per-conversation `history_enabled`, but lacked a persisted user-level global toggle backing `A-MEM-04` (`GET/PATCH /api/v1/ai/memory/settings`).
+- **Considered Alternatives:** (1) Store AI flags inside `identity_db.user_profiles` (violates domain cohesion & couples `identity-service` to AI features). (2) Add a focused `ai_user_preferences` table (`user_id PK`) inside `ai_cfo_db`.
+- **Chosen Approach:** Alternative 2 (`ai_user_preferences` inside `ai_cfo_db`, lazy-initialized with defaults `memory_enabled = TRUE`, `default_history_enabled = TRUE`, optimistic lock `version`, hard-deleted on `IAM-06`).
+- **Rationale:** Keeps AI preference ownership strictly inside `ai-cfo-service` without modifying `identity_db`.
+- **Consequences:** Adds 1 table to `ai_cfo_db` (`9 → 10` tables).
+
+### <a id="dmd-016"></a>DMD-016 — Ephemeral KMS-Encrypted OAuth 2.1 PKCE State Table (`oauth_auth_states` — `PF-04`)
+- **Status:** `Proposed` *(INDmoney OAuth remains gated under `DEC-14` / `OQ-06`)*
+- **Context:** Phase 3 preflight (`PF-04`) noted that `consent-service` intentionally excludes Redis (`ADR-005`) yet requires short-lived (~10 min) single-use binding of OAuth 2.1 PKCE `state` + `code_verifier` to `(user_id, consent_record_id)` between `/initiate` and `/callback`.
+- **Considered Alternatives:** (1) Add Redis to `consent-service` (breaks `ADR-005` strict ACID/no-Redis boundary). (2) Stateless encrypted browser cookie (vulnerable to replay without a server-side consumed-state ledger). (3) Ephemeral `oauth_auth_states` table in `consent_audit_db` storing SHA-256 `state_hash` + KMS envelope-encrypted `code_verifier` + `consumed_at` + hourly TTL prune.
+- **Chosen Approach:** Alternative 3.
+- **Rationale:** Guarantees single-use CSRF/PKCE protection and zero plaintext verifier storage while preserving `consent-service`'s Redis-free PostgreSQL+KMS boundary.
+- **Consequences:** Adds 1 small ephemeral table to `consent_audit_db` (`7 → 8` tables); hourly scheduled job prunes expired/consumed rows.
+
 ---
 
 ## 3. Explicitly Unresolved Decisions (Not Silently Assumed in Phase 2)
@@ -205,7 +223,7 @@ Every unresolved Product, Legal, Security, Financial, or External-Provider decis
 
 | Validation Rule | Verification Result | Evidence |
 |---|---|---|
-| Every entity has a single clear owning microservice & DB | **PASS** | 59 tables cleanly partitioned across 7 exclusive PostgreSQL DBs (`api-gateway` = 0 DB tables); mapped in [data-dictionary.md](data-dictionary.md). |
+| Every entity has a single clear owning microservice & DB | **PASS** | 61 tables cleanly partitioned across 7 exclusive PostgreSQL DBs (`api-gateway` = 0 DB tables); mapped in [data-dictionary.md](data-dictionary.md). |
 | Zero cross-service foreign keys exist | **PASS** | All `FK →` constraints target tables strictly inside the same database; cross-service links use opaque `UUID`s or canonical strings ([cross-service-data-ownership.md](cross-service-data-ownership.md)). |
 | Zero shared write tables exist | **PASS** | Each microservice owns exclusive tables, Flyway history, and least-privilege PostgreSQL role ([data-modeling-standards.md](data-modeling-standards.md)). |
 | User-owned records enforce tenant isolation (`BR-01`) | **PASS** | Every user-owned table carries `user_id NOT NULL` as the leading column of primary query composite indexes (`DMD-014`). |

@@ -1,0 +1,343 @@
+openapi: 3.1.0
+info:
+  title: FinMind Consent & External Connections Public API
+  version: 1.0.0
+  summary: Purpose-specific read-only consent governance, immutable consent history, and gated external provider connection lifecycle (DEC-14).
+servers:
+  - url: https://api.finmind.app
+  - url: http://localhost:8080
+tags:
+  - name: Consents
+  - name: Connections
+
+paths:
+  /api/v1/consents:
+    get:
+      operationId: listConsents
+      tags: [Consents]
+      summary: List user's provider consent records (IAM-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: providerCode
+          in: query
+          schema: { type: string, enum: [INDMONEY_MCP] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, EXPIRED, REVOKED] }
+      responses:
+        "200":
+          description: User consent records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsentRecordDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+    post:
+      operationId: grantConsent
+      tags: [Consents]
+      summary: Grant versioned read-only provider consent; rejects write scopes (IAM-07, BR-02, BR-03)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: './common-components.v1.yaml#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GrantConsentRequest' }
+      responses:
+        "201":
+          description: Consent recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsentRecordDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/consents/history:
+    get:
+      operationId: listConsentHistory
+      tags: [Consents]
+      summary: Cursor-paginated immutable consent audit trail (A-SEC-14, OQ-54)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: providerCode
+          in: query
+          schema: { type: string, enum: [INDMONEY_MCP] }
+        - $ref: './common-components.v1.yaml#/components/parameters/LimitParam'
+        - $ref: './common-components.v1.yaml#/components/parameters/CursorParam'
+      responses:
+        "200":
+          description: Consent history page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsentHistoryEntryDto' }
+                  page: { $ref: './common-components.v1.yaml#/components/schemas/CursorPageMeta' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/consents/{consentId}:
+    delete:
+      operationId: revokeConsent
+      tags: [Consents]
+      summary: Revoke consent, hard-delete encrypted token, and publish consent.revoked.v1 (AC-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: consentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Consent revoked and encrypted token purged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevocationResponse' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/connections:
+    get:
+      operationId: listConnections
+      tags: [Connections]
+      summary: List supported external providers, gate state, and connection statuses (IAM-07, MCP-06)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Connections list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExternalConnectionSummaryDto' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/connections/{provider}/status:
+    get:
+      operationId: getConnectionStatus
+      tags: [Connections]
+      summary: Get external provider connection and consent status (PORT-01, MCP-06)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+      responses:
+        "200":
+          description: Provider connection status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExternalConnectionSummaryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+  /api/v1/connections/{provider}/initiate:
+    post:
+      operationId: initiateProviderConnection
+      tags: [Connections]
+      summary: Start OAuth 2.1 PKCE authorization flow with read-only scopes (GATED DEC-14, PORT-01)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [consentRecordId]
+              properties:
+                consentRecordId: { type: string, format: uuid }
+                returnPath: { type: string, pattern: '^/[a-zA-Z0-9/_-]*$', maxLength: 128 }
+      responses:
+        "200":
+          description: Authorization redirect metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectionId, providerCode, authorizationUrl, state, requestedScopes, expiresAt]
+                properties:
+                  connectionId: { type: string, format: uuid }
+                  providerCode: { type: string, enum: [INDMONEY_MCP] }
+                  authorizationUrl: { type: string, format: uri }
+                  state: { type: string }
+                  requestedScopes:
+                    type: array
+                    items: { type: string, enum: ["portfolio:read", "market:read"] }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "409": { $ref: './common-components.v1.yaml#/components/responses/Conflict' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/connections/{provider}/callback:
+    post:
+      operationId: completeProviderConnection
+      tags: [Connections]
+      summary: Exchange OAuth PKCE code server-side and KMS-encrypt tokens (GATED DEC-14, MCP-02)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, state]
+              properties:
+                code: { type: string, writeOnly: true, minLength: 1, maxLength: 1024 }
+                state: { type: string, minLength: 16, maxLength: 256 }
+      responses:
+        "200":
+          description: Connection established (zero tokens returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExternalConnectionSummaryDto' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "403": { $ref: './common-components.v1.yaml#/components/responses/Forbidden' }
+        "422": { $ref: './common-components.v1.yaml#/components/responses/UnprocessableEntity' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+        "503": { $ref: './common-components.v1.yaml#/components/responses/ServiceUnavailable' }
+
+  /api/v1/connections/{provider}:
+    delete:
+      operationId: disconnectProvider
+      tags: [Connections]
+      summary: Disconnect provider, purge KMS-encrypted tokens, invoke RFC 7009 /revoke (PORT-08, MCP-07)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [indmoney] }
+      responses:
+        "200":
+          description: Disconnected and token purged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevocationResponse' }
+        "400": { $ref: './common-components.v1.yaml#/components/responses/BadRequest' }
+        "401": { $ref: './common-components.v1.yaml#/components/responses/Unauthorized' }
+        "404": { $ref: './common-components.v1.yaml#/components/responses/NotFound' }
+        "429": { $ref: './common-components.v1.yaml#/components/responses/TooManyRequests' }
+
+components:
+  securitySchemes:
+    BearerAuth: { $ref: './common-components.v1.yaml#/components/securitySchemes/BearerAuth' }
+  schemas:
+    ReadOnlyScope:
+      type: string
+      enum: ["portfolio:read", "market:read"]
+      description: Strictly read-only allowlisted provider scopes; insights:write is prohibited (BR-02, MCP-03).
+    GrantConsentRequest:
+      type: object
+      additionalProperties: false
+      required: [providerCode, purpose, consentVersion, requestedScopes]
+      properties:
+        providerCode: { type: string, enum: [INDMONEY_MCP] }
+        purpose: { type: string, enum: [PORTFOLIO_READ_ONLY] }
+        consentVersion: { type: string, minLength: 1, maxLength: 32 }
+        requestedScopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ReadOnlyScope' }
+    ConsentRecordDto:
+      type: object
+      additionalProperties: false
+      required: [id, providerCode, purpose, consentVersion, grantedScopes, status, grantedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        providerCode: { type: string, enum: [INDMONEY_MCP] }
+        purpose: { type: string, enum: [PORTFOLIO_READ_ONLY] }
+        consentVersion: { type: string }
+        grantedScopes:
+          type: array
+          items: { $ref: '#/components/schemas/ReadOnlyScope' }
+        status: { type: string, enum: [ACTIVE, EXPIRED, REVOKED] }
+        grantedAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 0 }
+    ConsentHistoryEntryDto:
+      type: object
+      additionalProperties: false
+      required: [id, consentRecordId, eventAction, consentVersion, scopesSnapshot, actorType, correlationId, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        consentRecordId: { type: string, format: uuid }
+        eventAction: { type: string, enum: [GRANTED, SCOPE_RENEWED, EXPIRED, REVOKED_BY_USER, REVOKED_BY_PROVIDER, REVOKED_ACCOUNT_DELETION] }
+        consentVersion: { type: string }
+        scopesSnapshot:
+          type: array
+          items: { type: string }
+        actorType: { type: string, enum: [USER, SYSTEM, PROVIDER] }
+        correlationId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    ExternalConnectionSummaryDto:
+      type: object
+      additionalProperties: false
+      required: [providerCode, providerGateStatus, status, grantedScopes]
+      properties:
+        connectionId: { type: [string, "null"], format: uuid }
+        providerCode: { type: string, enum: [INDMONEY_MCP] }
+        providerGateStatus: { $ref: './common-components.v1.yaml#/components/schemas/ProviderGateStatus' }
+        status: { type: string, enum: [DISCONNECTED, PENDING_AUTH, CONNECTED, REFRESH_REQUIRED, REVOKED, ERROR] }
+        consentRecordId: { type: [string, "null"], format: uuid }
+        grantedScopes:
+          type: array
+          items: { $ref: '#/components/schemas/ReadOnlyScope' }
+        connectedAt: { type: [string, "null"], format: date-time }
+        lastTokenRefreshAt: { type: [string, "null"], format: date-time }
+        disconnectedAt: { type: [string, "null"], format: date-time }
+        lastErrorCode: { type: [string, "null"] }
+    RevocationResponse:
+      type: object
+      additionalProperties: false
+      required: [providerCode, status, tokenPurged, providerRevokeStatus, cleanupPolicyRef]
+      properties:
+        consentId: { type: [string, "null"], format: uuid }
+        providerCode: { type: string, enum: [INDMONEY_MCP] }
+        status: { type: string, const: REVOKED }
+        revokedAt: { type: [string, "null"], format: date-time }
+        disconnectedAt: { type: [string, "null"], format: date-time }
+        tokenPurged: { type: boolean }
+        providerRevokeStatus: { type: string, enum: [NOT_APPLICABLE, PENDING, REVOKED, FAILED_RETRYING] }
+        cleanupPolicyRef: { type: string, const: "OQ-38" }
