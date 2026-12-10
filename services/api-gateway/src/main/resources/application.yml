@@ -1,0 +1,75 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 5s
+          routes:
+            - id: identity-jwks
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/.well-known/jwks.json
+            - id: identity-public
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/me/**
+            - id: consent-public
+              uri: ${CONSENT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/consents/**,/api/v1/connections/**
+            - id: expense-public
+              uri: ${EXPENSE_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/transactions/**,/api/v1/categories/**,/api/v1/budgets/**,/api/v1/expenses/**
+            - id: expense-imports
+              uri: ${EXPENSE_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/imports/**
+              metadata:
+                response-timeout: 10000
+            - id: analytics-public
+              uri: ${ANALYTICS_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/dashboard/**,/api/v1/analytics/**
+            - id: portfolio-public
+              uri: ${PORTFOLIO_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/portfolio/**,/api/v1/market-data/**
+              metadata:
+                response-timeout: 6000
+            - id: news-public
+              uri: ${NEWS_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/news/**,/api/v1/watchlist/**
+            - id: ai-cfo-public
+              uri: ${AI_CFO_SERVICE_URL:http://localhost:8087}
+              predicates:
+                - Path=/api/v1/ai/**
+              metadata:
+                response-timeout: 30000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    redis:
+      enabled: ${HEALTH_REDIS_ENABLED:true}

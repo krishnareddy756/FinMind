@@ -1,0 +1,58 @@
+server:
+  port: ${SERVER_PORT:8085}
+
+spring:
+  application:
+    name: portfolio-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${PORTFOLIO_DB_URL:jdbc:postgresql://localhost:5432/portfolio_db}
+    username: ${PORTFOLIO_DB_USER:portfolio_app}
+    password: ${PORTFOLIO_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:15}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${PORTFOLIO_DB_MIGRATOR_USER:${PORTFOLIO_DB_USER:portfolio_app}}
+    password: ${PORTFOLIO_DB_MIGRATOR_PASSWORD:${PORTFOLIO_DB_PASSWORD:}}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:finmind}
+    password: ${RABBITMQ_PASSWORD:}
+    listener:
+      simple:
+        acknowledge-mode: manual
+        default-requeue-rejected: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+spring.ai.mcp.client.enabled: false
+finmind:
+  gates:
+    indmoney-enabled: ${INDMONEY_GATE_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    rabbit:
+      enabled: ${HEALTH_RABBIT_ENABLED:true}
+    redis:
+      enabled: ${HEALTH_REDIS_ENABLED:true}

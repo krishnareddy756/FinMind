@@ -1,0 +1,71 @@
+name: Security, Secrets & Dependency Scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy-sca:
+    name: Dependency & Misconfiguration Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem vulnerability and config scan
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+
+  architecture-dependency-guard:
+    name: Verify Zero Cross-Service Maven Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Audit microservice POM boundaries
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          services = [p.name for p in pathlib.Path('services').iterdir() if p.is_dir()]
+          errors = []
+          for svc in services:
+              pom = (pathlib.Path('services') / svc / 'pom.xml').read_text('utf-8')
+              for other in services:
+                  if other != svc and f'<artifactId>{other}</artifactId>' in pom:
+                      errors.append(f'{svc} depends on sibling microservice {other}')
+              if svc in ('consent-service', 'expense-service') and 'spring-boot-starter-data-redis' in pom:
+                  errors.append(f'{svc} must not depend on Redis (ADR-005)')
+              if svc == 'api-gateway' and ('spring-boot-starter-data-jpa' in pom or 'postgresql' in pom):
+                  errors.append('api-gateway must not depend on JPA/PostgreSQL')
+          if errors:
+              print('\n'.join(errors))
+              sys.exit(1)
+          print(f'Verified {len(services)} microservice POM boundaries cleanly.')
+          PY

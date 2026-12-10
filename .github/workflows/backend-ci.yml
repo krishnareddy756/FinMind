@@ -1,0 +1,108 @@
+name: Backend Microservices CI
+
+on:
+  pull_request:
+    paths:
+      - 'pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+      - 'libs/**'
+      - 'services/**'
+      - 'contracts/events/**'
+      - '.github/workflows/backend-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'pom.xml'
+      - 'libs/**'
+      - 'services/**'
+      - 'contracts/events/**'
+
+permissions:
+  contents: read
+
+jobs:
+  detect-changes:
+    name: Detect Impacted Modules
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.matrix.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            shared:
+              - 'pom.xml'
+              - 'libs/**'
+              - 'contracts/events/**'
+              - '.github/workflows/backend-ci.yml'
+            api-gateway:
+              - 'services/api-gateway/**'
+            identity-service:
+              - 'services/identity-service/**'
+            consent-service:
+              - 'services/consent-service/**'
+            expense-service:
+              - 'services/expense-service/**'
+            analytics-service:
+              - 'services/analytics-service/**'
+            portfolio-service:
+              - 'services/portfolio-service/**'
+            news-service:
+              - 'services/news-service/**'
+            ai-cfo-service:
+              - 'services/ai-cfo-service/**'
+
+      - id: matrix
+        shell: bash
+        run: |
+          ALL='["api-gateway","identity-service","consent-service","expense-service","analytics-service","portfolio-service","news-service","ai-cfo-service"]'
+          if [[ "${{ steps.filter.outputs.shared }}" == "true" ]]; then
+            echo "services=$ALL" >> "$GITHUB_OUTPUT"
+          else
+            SERVICES=()
+            for s in api-gateway identity-service consent-service expense-service analytics-service portfolio-service news-service ai-cfo-service; do
+              var=$(echo "$s" | tr '-' '_')
+              if [[ "${{ toJson(steps.filter.outputs) }}" == *"\"$s\":\"true\""* ]]; then
+                SERVICES+=("\"$s\"")
+              fi
+            done
+            if [[ ${#SERVICES[@]} -eq 0 ]]; then
+              echo "services=$ALL" >> "$GITHUB_OUTPUT"
+            else
+              IFS=,; echo "services=[${SERVICES[*]}]" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+  build-and-verify:
+    name: Build & Verify (${{ matrix.service }})
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.detect-changes.outputs.services) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Make Maven Wrapper executable
+        run: chmod +x mvnw
+
+      - name: Check code formatting (Spotless)
+        run: ./mvnw -B -pl services/${{ matrix.service }} -am spotless:check
+
+      - name: Build, unit tests, ArchUnit, and Testcontainers ITs
+        run: ./mvnw -B -pl services/${{ matrix.service }} -am verify
+
+      - name: Validate Docker image build (no push in M1)
+        run: docker build -f services/${{ matrix.service }}/Dockerfile -t finmind/${{ matrix.service }}:ci-check .

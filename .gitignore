@@ -1,12 +1,15 @@
 # Local secrets and environment files (NEVER commit)
 .env
 .env.*
+!.env.example
 *.env
 *.pem
 *.key
 *secret*
 *token*.json
 !docs/**
+!libs/**
+!services/**
 
 # Build artifacts
 target/
