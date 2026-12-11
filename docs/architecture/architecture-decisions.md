@@ -19,7 +19,7 @@
 | [ADR-005](#adr-005) | PostgreSQL Database-per-Service Ownership and Selective Redis Usage | **Approved** | `DEC-05`, `DEC-06` |
 | [ADR-006](#adr-006) | Backend Technology Baseline (Java 21, Spring Boot 4.2.0, Spring AI 2.1.0, Spring Cloud 2026.0.0) | **Proposed** | `DEC-07`, `DEC-09`, `OQ-02` |
 | [ADR-007](#adr-007) | Centralized Identity with Asymmetric JWT/JWKS Propagation and Downstream Verification | **Approved** *(10 Dec 2026)* | `OQ-03`, `OQ-17`–`19`, `OQ-23` |
-| [ADR-008](#adr-008) | Isolated Consent Service, KMS Envelope Encryption for Provider Tokens and Async Audit Trail | **Proposed** | `IAM-07`, `A-SEC-09`, `A-MCS-07` |
+| [ADR-008](#adr-008) | Isolated Consent Service, KMS Envelope Encryption for Provider Tokens and Async Audit Trail | **Approved** *(11 Dec 2026)* | `IAM-07`, `A-SEC-09`, `A-MCS-07` |
 | [ADR-009](#adr-009) | AI CFO Orchestration via Spring AI and Platform-Managed Gemini Developer API (Paid Tier) | **Approved** *(Model selection Proposed)* | `DEC-09`, `DEC-11`, `OQ-13`, `OQ-14` |
 | [ADR-010](#adr-010) | Deterministic Calculation Ownership and Zero-`userId` Read-Only AI Tool Guardrails | **Approved** | `BR-01`, `BR-02`, `BR-09`, `AI-16` |
 | [ADR-011](#adr-011) | Anti-Corruption Adapter Boundaries and Release Gates for INDmoney MCP and Financial News | **Approved** | `DEC-10`, `DEC-14`, `DEC-15`, `OQ-06`, `OQ-08` |
@@ -131,7 +131,7 @@
 
 ### <a id="adr-008"></a>ADR-008: Isolated Consent Service, KMS Envelope Encryption for Provider Tokens and Async Audit Trail
 - **Decision ID:** `ADR-008`
-- **Status:** **Proposed**
+- **Status:** **Approved** *(Product Owner M3 Security Decision Gate 1 Sign-Off — 11 December 2026; paired with `PF-04`/`DMD-016` Gate 2, `DMD-006`/`OQ-54` Gate 3, and gated `OQ-20`–`22`/`OQ-38` Gate 4)*
 - **Context:** External financial provider OAuth tokens (`A-SEC-09`) and compliance audit logs (`A-MCS-07`) have stricter blast-radius and governance requirements than ordinary domain records.
 - **Considered Alternatives:**
   1. Store provider OAuth tokens inside `portfolio-service` database alongside holdings.

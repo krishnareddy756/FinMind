@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Source | BRD v1.0 (all sections, especially §17, §18, Appendix B), analyst review, and [Decision Register](../decisions/decision-register.md) |
-| Status | **M2 Security Decision Gates Approved (10 Dec 2026) — 8 Resolved, 2 Partially Resolved, 13 Blocked, 34 Pending** |
+| Status | **M2 (10 Dec 2026) & M3 (11 Dec 2026) Security Gates Approved — 8 Resolved, 3 Partially Resolved, 13 Blocked, 33 Pending** |
 
 ## 1. How to read this document
 
@@ -22,9 +22,9 @@
 | Status | Count | IDs |
 |---|---:|---|
 | **Resolved** | 8 | `OQ-01`, `OQ-03`, `OQ-14`, `OQ-17`, `OQ-18`, `OQ-19`, `OQ-23`, `OQ-25` |
-| **Partially Resolved** *(remainder Pending)* | 2 | `OQ-04`, `OQ-12` |
+| **Partially Resolved** *(remainder Pending)* | 3 | `OQ-04`, `OQ-12`, `OQ-54` |
 | **Blocked** *(M0 Spikes / upstream dependency)* | 13 | `OQ-02`, `OQ-06`, `OQ-07`, `OQ-08`, `OQ-09`, `OQ-10`, `OQ-11`, `OQ-13`, `OQ-28`, `OQ-35`, `OQ-36`, `OQ-37`, `OQ-40` |
-| **Pending** *(PO / ENG / SEC / LEGAL)* | 34 | `OQ-05`, `OQ-15`, `OQ-16`, `OQ-20`–`OQ-22`, `OQ-24`, `OQ-26`, `OQ-27`, `OQ-29`–`OQ-34`, `OQ-38`, `OQ-39`, `OQ-41`–`OQ-57` |
+| **Pending** *(PO / ENG / SEC / LEGAL)* | 33 | `OQ-05`, `OQ-15`, `OQ-16`, `OQ-20`–`OQ-22`, `OQ-24`, `OQ-26`, `OQ-27`, `OQ-29`–`OQ-34`, `OQ-38`, `OQ-39`, `OQ-41`–`OQ-53`, `OQ-55`–`OQ-57` |
 | **Total** | **57** | — |
 
 ---
@@ -64,15 +64,15 @@
 | <a id="oq-17"></a>OQ-17 | Password policy (length, complexity, breached-password check), lockout thresholds, recovery-token lifetime. **Is MFA in scope?** The BRD does not mention it. | Analyst | IAM-01, IAM-05, A-SEC-05 | M1 | SEC | 🟠 | **Resolved** | **Approved 10 Dec 2026 (M2 Gate 2):** Argon2id (`19 MiB`, `2` iterations, `p=1`); 12–128 chars with upper/lower/digit/special; 5 consecutive failures → 15-min lockout; Redis IP auth rate limit `10 req/min`; 24h email verification token; 1h password-reset token; resend cooldown 60s (max 3 per 15 min); MFA out of MVP scope. |
 | <a id="oq-18"></a>OQ-18 | Identity linking: what happens when a Google sign-in uses the same email as an existing password account? | Analyst | IAM-02 | M1 | SEC + PO | 🟠 | **Resolved** | **Approved 10 Dec 2026 (M2 Gate 4):** Silent account linking prohibited (`409 IDENTITY_LINK_VERIFICATION_REQUIRED`); explicit authenticated linking required when enabled. Google OIDC remains disabled by default throughout M2 (no Google credentials required). |
 | <a id="oq-19"></a>OQ-19 | Which integrations count as "sensitive" and need a verified email (IAM-01)? *[Suggestion]* All provider connections. | Analyst | IAM-01, PORT-01 | M1 | PO | 🟢 | **Resolved** | **Approved 10 Dec 2026 (M2 Gate 3):** Verified email required before issuing login credentials (`403 EMAIL_NOT_VERIFIED` returned only after valid password check; invalid credentials never reveal account existence) AND required for all future external financial provider integrations. |
-| <a id="oq-20"></a>OQ-20 | Data export: scope (profile, transactions, conversations, memory, consents?), format (CSV/JSON), sync vs async, turnaround. IAM-06 (account export, Must) overlaps EXP-12 (transaction export, Should). See I-12. | Analyst | IAM-06, EXP-12 | M10 | PO + LEGAL | 🟠 | **Pending** | Awaiting PO + LEGAL input (async RabbitMQ orchestration candidate under `DEC-03`). |
-| <a id="oq-21"></a>OQ-21 | Account deletion: hard vs soft delete, grace period, provider-token revocation, backup purge, legally required retention. | Analyst | IAM-06, A-SEC-17 | M10 | LEGAL + SEC | 🔴 | **Pending** | Awaiting LEGAL + SEC input. |
-| <a id="oq-22"></a>OQ-22 | Retention periods for transactions, deleted transactions, provider payloads, portfolio snapshots, conversations, tool outputs, memory, audit events and backups. | BRD-B | EXP-02, A-DQ-07, AI-07 | M3 (design), M10 | LEGAL + SEC | 🔴 | **Pending** | Awaiting LEGAL + SEC input. |
+| <a id="oq-20"></a>OQ-20 | Data export: scope (profile, transactions, conversations, memory, consents?), format (CSV/JSON), sync vs async, turnaround. IAM-06 (account export, Must) overlaps EXP-12 (transaction export, Should). See I-12. | Analyst | IAM-06, EXP-12 | M10 | PO + LEGAL | 🟠 | **Pending** | M3 Gate 4 (11 Dec 2026) authorizes gated request registration & status tracking ONLY; actual multi-DB export execution, format & scope remain **Pending** PO + LEGAL approval. |
+| <a id="oq-21"></a>OQ-21 | Account deletion: hard vs soft delete, grace period, provider-token revocation, backup purge, legally required retention. | Analyst | IAM-06, A-SEC-17 | M10 | LEGAL + SEC | 🔴 | **Pending** | M3 Gate 4 (11 Dec 2026) authorizes gated request registration & status tracking ONLY (no irreversible deletion executed); grace period, purge & retention remain **Pending** LEGAL + SEC approval. |
+| <a id="oq-22"></a>OQ-22 | Retention periods for transactions, deleted transactions, provider payloads, portfolio snapshots, conversations, tool outputs, memory, audit events and backups. | BRD-B | EXP-02, A-DQ-07, AI-07 | M3 (design), M10 | LEGAL + SEC | 🔴 | **Pending** | Retention schedule remains **Pending** LEGAL + SEC input; M3 keeps audit/consent retention configurable. |
 | <a id="oq-23"></a>OQ-23 | Platform-level Terms of Service / Privacy Policy acceptance at sign-up, and its versioning. The BRD only specifies provider consent. | Analyst | IAM-07, A-SEC-14 | M1 | LEGAL | 🟠 | **Resolved** | **Approved 10 Dec 2026 (M2 Gate 5):** Registration requires explicit ToS & Privacy acceptance validated against configurable `finmind.auth.current-tos-version` (default `v1.0`), persisting `tos_version` + `tos_accepted_at` (UTC) and linking to draft/versioned platform documents without inventing finalized legal prose. |
 | <a id="oq-24"></a>OQ-24 | Are there **admin, support or operator roles**? §12.1 says "role-based access where appropriate" but defines no admin persona or back-office functions. How does support use correlation IDs without seeing financial data? | Analyst | A-SEC-01, A-ERR-11 | M1 | PO | 🟠 | **Pending** | Awaiting PO input prior to M1. |
 | <a id="oq-50"></a>OQ-50 | **BRD sign-off:** product, engineering and security owners are "To be assigned" and approval is "Pending". Who approves requirement changes and the answers in this document? | Analyst | Doc control | All | PO | 🔴 | **Pending** | Phase 0 analysis accepted to proceed to M0; named sign-off owners still need assignment before Final Architecture Approval. |
 | <a id="oq-52"></a>OQ-52 | Product analytics tooling and its privacy configuration (A-PA-06). | Analyst | A-PA-01–A-PA-06 | M10 | PO + SEC | 🟢 | **Pending** | Awaiting PO + SEC input. |
 | <a id="oq-53"></a>OQ-53 | Owner and timing of the compliance review (A-SEC-26), the security-testing standard (e.g. OWASP ASVS level) and the penetration test. | Analyst | A-SEC-26, A-NFR-05 | M10 (launch gate) | PO + LEGAL + SEC | 🔴 | **Pending** | Required before production launch (`M10`). |
-| <a id="oq-54"></a>OQ-54 | Can users see their own audit events (e.g. a consent and connection history)? How long are audit events kept? | Analyst | AuditEvent, A-MCS-07 | M2 | PO + SEC | 🟢 | **Pending** | Awaiting PO + SEC input prior to M2. |
+| <a id="oq-54"></a>OQ-54 | Can users see their own audit events (e.g. a consent and connection history)? How long are audit events kept? | Analyst | AuditEvent, A-MCS-07 | M3 / M10 | PO + SEC | 🟢 | **Partially Resolved** | **M3 Gate 3 (11 Dec 2026):** Users see user-scoped consent history (`GET /api/v1/consents/history`); raw `audit_events` remains internal/compliance-only with DB-level `REVOKE UPDATE, DELETE` (`DMD-006`). Statutory retention duration remains **Pending** (`OQ-22`). |
 | <a id="oq-55"></a>OQ-55 | Browser and version support matrix. Which "core journeys" must meet WCAG 2.2 AA, and what does "where feasible" allow? | Analyst | A-NFR-07, A-NFR-08 | M10 | PO | 🟢 | **Pending** | Awaiting PO input. |
 
 ### 2.4 Expenses and income

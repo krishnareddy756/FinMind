@@ -31,6 +31,8 @@ spring:
               uri: ${CONSENT_SERVICE_URL:http://localhost:8082}
               predicates:
                 - Path=/api/v1/consents/**,/api/v1/connections/**
+              metadata:
+                response-timeout: 10000
             - id: expense-public
               uri: ${EXPENSE_SERVICE_URL:http://localhost:8083}
               predicates:

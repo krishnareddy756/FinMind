@@ -212,8 +212,11 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-finmind_local}
       RABBITMQ_PASS: ${RABBITMQ_PASS:-local_dev_rabbitmq_pw}
       IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
-      LOCAL_KMS_MASTER_KEY: ${LOCAL_KMS_MASTER_KEY:-}
+      FINMIND_KMS_PROVIDER: ${FINMIND_KMS_PROVIDER:-local}
+      FINMIND_KMS_KEY_ID: ${FINMIND_KMS_KEY_ID:-local-dev-kek-v1}
+      FINMIND_INTERNAL_PORTFOLIO_SECRET: ${FINMIND_INTERNAL_PORTFOLIO_SECRET:-local_dev_internal_portfolio_hmac_secret}
       INDMONEY_GATE_ENABLED: ${INDMONEY_GATE_ENABLED:-false}
+      FINMIND_DATARIGHTS_EXECUTION_ENABLED: "false"
       INDMONEY_OAUTH_CLIENT_ID: ${INDMONEY_OAUTH_CLIENT_ID:-}
     ports:
       - "127.0.0.1:8082:8082"
@@ -221,6 +224,8 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      identity-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness || exit 1"]

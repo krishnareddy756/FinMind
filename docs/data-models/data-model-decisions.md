@@ -18,7 +18,7 @@
 | [DMD-003](#dmd-003) | `DATE` (`LocalDate`) for Transaction Dates vs UTC `TIMESTAMPTZ` for Events | **Proposed** | `BR-14`, `A-DQ-04`, `ADR-012`, `OQ-34`, `I-09` |
 | [DMD-004](#dmd-004) | `VARCHAR` + Explicit `CHECK` Constraints Over Native PostgreSQL Enums | **Proposed** | `DEC-05`, `A-TECH-06` |
 | [DMD-005](#dmd-005) | Optimistic Locking (`version BIGINT`) on Mutable Aggregate Roots | **Proposed** | `ADR-005`, `EXP-02`, `IAM-07` |
-| [DMD-006](#dmd-006) | Layered Mutability: Soft-Delete, Immediate Cryptographic Erasure & DB-Level Immutability | **Proposed** | `PORT-08`, `MCP-07`, `A-SEC-09`, `A-MCS-07`, `OQ-21`, `OQ-22`, `OQ-54` |
+| [DMD-006](#dmd-006) | Layered Mutability: Soft-Delete, Immediate Cryptographic Erasure & DB-Level Immutability | **Approved (M3 Gate 3 — 11 Dec 2026; retention durations remain Pending `OQ-21`/`OQ-22`)** | `PORT-08`, `MCP-07`, `A-SEC-09`, `A-MCS-07`, `OQ-21`, `OQ-22`, `OQ-54` |
 | [DMD-007](#dmd-007) | Local Transactional Outbox (`outbox_events`) & Idempotency Ledger (`processed_events`) | **Proposed** | `DEC-03`, `ADR-004`, `A-NFR-04` |
 | [DMD-008](#dmd-008) | Positive Unsigned `amount > 0`, 5 `DEC-13` Types & Same-DB Self-FK for Refunds/Transfers | **Approved (Taxonomy) / Proposed (Storage)** | `DEC-13`, `EXP-01`, `OQ-25`, `OQ-26` |
 | [DMD-009](#dmd-009) | Two-Step Import Staging Isolated from Authoritative `transactions` Ledger | **Approved (BRD Rule) / Proposed (Schema)** | `EXP-04`–`06`, `BR-07`, `BR-08`, `AC-04`, `OQ-29`–`32` |
@@ -28,7 +28,7 @@
 | [DMD-013](#dmd-013) | DB-Enforced Explicit User Approval for Financial Memories & Redacted Tool Logs | **Proposed** | `AI-07`, `A-MEM-01`–`05`, `AC-14`, `PAC-17`, `OQ-42`, `OQ-43` |
 | [DMD-014](#dmd-014) | Tenant-First Composite Indexing, Keyset Pagination & Deferred Partitioning (`> 50M` Rows) | **Proposed** | `BR-01`, `A-SEC-03`, `A-NFR-01`, `A-NFR-03`, `OQ-05` |
 | [DMD-015](#dmd-015) | Per-User Global AI Memory & History Settings Table (`ai_user_preferences` — `PF-03`) | **Proposed** | `AI-07`, `A-MEM-04`, `AC-14`, `OQ-43` |
-| [DMD-016](#dmd-016) | Ephemeral KMS-Encrypted OAuth 2.1 PKCE State Table (`oauth_auth_states` — `PF-04`) | **Proposed** | `PORT-01`, `MCP-02`, `ADR-005`, `ADR-008`, `OQ-06` |
+| [DMD-016](#dmd-016) | Ephemeral KMS-Encrypted OAuth 2.1 PKCE State Table (`oauth_auth_states` — `PF-04`) | **Approved (M3 Gate 2 — 11 Dec 2026; INDmoney remains Gated `DEC-14`)** | `PORT-01`, `MCP-02`, `ADR-005`, `ADR-008`, `OQ-06` |
 
 ---
 
@@ -89,7 +89,7 @@
 - **Consequences:** Service layers must handle `OptimisticLockingFailureException` cleanly (e.g., retry projection upsert on `dashboard_projections`, return `409` on stale manual transaction edits).
 
 ### <a id="dmd-006"></a>DMD-006 — Layered Mutability: Soft-Delete, Immediate Cryptographic Erasure & DB-Level Immutability
-- **Status:** `Proposed` *(retention periods explicitly deferred to `OQ-21`, `OQ-22`, `OQ-54`)*
+- **Status:** **Approved (11 Dec 2026 — M3 Gate 3)** *(DB-level `REVOKE UPDATE, DELETE` on `audit_events` & `consent_history` and immediate cryptographic erasure of `encrypted_token_secrets` approved; statutory retention periods remain explicitly deferred to `OQ-21`, `OQ-22`)*
 - **Context:** FinMind must simultaneously satisfy user transaction auditability (`EXP-02`), immediate OAuth token destruction on revocation (`PORT-08`, `MCP-07`, `AC-07`), tamper-resistant audit logs (`A-MCS-07`), and `IAM-06` account deletion.
 - **Considered Alternatives:**
   1. Uniform soft-delete everywhere (violates `PORT-08` / `AC-07` if encrypted OAuth tokens linger).

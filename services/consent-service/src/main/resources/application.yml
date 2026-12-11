@@ -10,7 +10,7 @@ spring:
   datasource:
     url: ${CONSENT_DB_URL:jdbc:postgresql://localhost:5432/consent_audit_db}
     username: ${CONSENT_DB_USER:consent_app}
-    password: ${CONSENT_DB_PASSWORD:}
+    password: ${CONSENT_DB_PASS:${CONSENT_DB_PASSWORD:}}
     hikari:
       maximum-pool-size: ${DB_POOL_MAX:15}
   jpa:
@@ -20,20 +20,42 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    user: ${CONSENT_DB_MIGRATOR_USER:${CONSENT_DB_USER:consent_app}}
-    password: ${CONSENT_DB_MIGRATOR_PASSWORD:${CONSENT_DB_PASSWORD:}}
+    user: ${CONSENT_MIGRATOR_USER:${CONSENT_DB_MIGRATOR_USER:${CONSENT_DB_USER:consent_app}}}
+    password: ${CONSENT_MIGRATOR_PASS:${CONSENT_DB_MIGRATOR_PASSWORD:${CONSENT_DB_PASS:${CONSENT_DB_PASSWORD:}}}}
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:finmind}
-    password: ${RABBITMQ_PASSWORD:}
+    username: ${RABBITMQ_USER:finmind_local}
+    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:}}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         acknowledge-mode: manual
         default-requeue-rejected: false
+        auto-startup: ${RABBITMQ_LISTENER_AUTO_STARTUP:true}
+
 finmind:
+  auth:
+    issuer: ${FINMIND_AUTH_ISSUER:https://api.finmind.app}
+    audience: ${FINMIND_AUTH_AUDIENCE:finmind-api}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  consent:
+    current-consent-version: ${FINMIND_CURRENT_CONSENT_VERSION:v1.0}
+    oauth-state-ttl: ${FINMIND_OAUTH_STATE_TTL:PT10M}
+    allowed-redirect-uris: ${FINMIND_OAUTH_ALLOWED_REDIRECT_URIS:http://localhost:5173/settings/connections/callback}
+  kms:
+    provider: ${FINMIND_KMS_PROVIDER:local}
+    key-id: ${FINMIND_KMS_KEY_ID:local-dev-kek-v1}
+    aws-region: ${AWS_REGION:ap-south-1}
+  internal-auth:
+    portfolio-service-secret: ${FINMIND_INTERNAL_PORTFOLIO_SECRET:}
+    max-clock-skew-seconds: 60
   gates:
     indmoney-enabled: ${INDMONEY_GATE_ENABLED:false}
+    data-rights-execution-enabled: ${FINMIND_DATARIGHTS_EXECUTION_ENABLED:false}
 
 management:
   endpoints:

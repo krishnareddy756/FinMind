@@ -2,9 +2,21 @@ package com.finmind.consent;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.finmind.common.messaging.MessagingConstants;
 import com.finmind.common.web.CorrelationIdFilter;
+import com.finmind.consent.repository.AuditEventRepository;
+import com.finmind.consent.repository.ConsentHistoryRepository;
+import com.finmind.consent.repository.ConsentRecordRepository;
+import com.finmind.consent.repository.EncryptedTokenSecretRepository;
+import com.finmind.consent.repository.ExternalConnectionRepository;
+import com.finmind.consent.repository.OAuthAuthStateRepository;
+import com.finmind.consent.repository.OutboxEventRepository;
+import com.finmind.consent.repository.ProcessedEventRepository;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,20 +26,43 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+        "spring.data.jpa.repositories.enabled=false",
+        "finmind.outbox.relay-enabled=false",
         "HEALTH_RABBIT_ENABLED=false",
         "HEALTH_REDIS_ENABLED=false",
         "spring.rabbitmq.listener.simple.auto-startup=false"
 })
 @AutoConfigureMockMvc
 class ConsentServiceFoundationTest {
+
+    @MockitoBean
+    private ConsentRecordRepository consentRecordRepository;
+
+    @MockitoBean
+    private ConsentHistoryRepository consentHistoryRepository;
+
+    @MockitoBean
+    private ExternalConnectionRepository externalConnectionRepository;
+
+    @MockitoBean
+    private OutboxEventRepository outboxEventRepository;
+
+    @MockitoBean
+    private EncryptedTokenSecretRepository encryptedTokenSecretRepository;
+
+    @MockitoBean
+    private OAuthAuthStateRepository oauthAuthStateRepository;
+
+    @MockitoBean
+    private AuditEventRepository auditEventRepository;
+
+    @MockitoBean
+    private ProcessedEventRepository processedEventRepository;
 
     @Autowired
     private MockMvc mockMvc;
@@ -49,6 +84,18 @@ class ConsentServiceFoundationTest {
     }
 
     @Test
+    void unauthenticatedConsentRouteReturnsRfc9457Unauthorized() throws Exception {
+        UUID corrId = UUID.randomUUID();
+        mockMvc.perform(get("/api/v1/consents")
+                        .header(CorrelationIdFilter.HEADER_NAME, corrId.toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(CorrelationIdFilter.HEADER_NAME, corrId.toString()))
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.correlationId").value(corrId.toString()))
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
     void unknownRouteReturnsStandardRfc9457NotFoundEnvelope() throws Exception {
         UUID corrId = UUID.randomUUID();
         mockMvc.perform(get("/api/v1/does-not-exist-m1")
@@ -67,7 +114,7 @@ class ConsentServiceFoundationTest {
     }
 
     @Test
-    void architectureEnforcesZeroCrossServiceAndJackson2DatabindIsolation() {
+    void architectureEnforcesZeroCrossServiceRedisAndJackson2Isolation() {
         var classes = new ClassFileImporter().importPackages("com.finmind.consent");
         noClasses()
                 .should().dependOnClassesThat().resideInAnyPackage(

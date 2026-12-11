@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.finmind.common.messaging.MessagingConstants;
 import com.finmind.common.web.CorrelationIdFilter;
 import com.finmind.identity.repository.AuthIdentityRepository;
+import com.finmind.identity.repository.DataRightsRequestRepository;
+import com.finmind.identity.repository.DataRightsServiceTaskRepository;
+import com.finmind.identity.repository.IdentityOutboxEventRepository;
 import com.finmind.identity.repository.RefreshSessionRepository;
 import com.finmind.identity.repository.UserProfileRepository;
 import com.finmind.identity.repository.UserRepository;
@@ -29,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration",
         "spring.data.jpa.repositories.enabled=false",
+        "finmind.outbox.relay-enabled=false",
         "HEALTH_RABBIT_ENABLED=false",
         "HEALTH_REDIS_ENABLED=false",
         "spring.rabbitmq.listener.simple.auto-startup=false"
@@ -50,6 +54,15 @@ class IdentityServiceFoundationTest {
 
     @MockitoBean
     private VerificationTokenRepository verificationTokenRepository;
+
+    @MockitoBean
+    private DataRightsRequestRepository dataRightsRequestRepository;
+
+    @MockitoBean
+    private DataRightsServiceTaskRepository dataRightsServiceTaskRepository;
+
+    @MockitoBean
+    private IdentityOutboxEventRepository identityOutboxEventRepository;
 
     @Autowired
     private MockMvc mockMvc;

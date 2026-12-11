@@ -10,6 +10,7 @@ import { VerifyPendingPage } from '../features/auth/VerifyPendingPage';
 import { VerifyEmailPage } from '../features/auth/VerifyEmailPage';
 import { ForgotPasswordPage, ResetPasswordPage } from '../features/auth/PasswordResetPages';
 import { PrivacyPolicyPage, TermsOfServicePage } from '../features/auth/LegalPages';
+import { SettingsGovernancePage } from '../features/consent/SettingsGovernancePage';
 
 const ProtectedRoute: React.FC = () => {
   const { isAuthenticated, isBootstrapping } = useAuth();
@@ -141,17 +142,7 @@ export const AppRoutes: React.FC = () => (
             />
           }
         />
-        <Route
-          path="/settings"
-          element={
-            <MilestonePlaceholderPage
-              title="Settings, Consent & Data Rights"
-              milestone="M2 & M3"
-              summary="Account security, active sessions, explicit consent history, and IAM-06 export/deletion controls."
-              unavailableReason="Authentication & session management APIs are live in M2; consent vault connects in M3."
-            />
-          }
-        />
+        <Route path="/settings" element={<SettingsGovernancePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Route>

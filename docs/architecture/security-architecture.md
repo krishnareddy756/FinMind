@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | SDD Phase | Phase 1 — System Architecture Specification |
-| Status | **M2 Auth Architecture (`ADR-007`) Approved 10 Dec 2026 — Consent/KMS (`ADR-008`) & Launch Compliance Remain Proposed** |
+| Status | **M2 Auth (`ADR-007`, 10 Dec 2026) & M3 Consent/KMS/Audit (`ADR-008`, 11 Dec 2026) Approved — Launch Compliance & External Provider Gates Remain Pending/Blocked** |
 | Date | 10 December 2026 |
 | Governing Decisions | [DEC-01](../decisions/decision-register.md#dec-01), [DEC-11](../decisions/decision-register.md#dec-11), [ADR-007](architecture-decisions.md#adr-007), [ADR-008](architecture-decisions.md#adr-008) |
 | BRD References | §12 (`A-SEC-01`–`A-SEC-26`), `IAM-01`–`07`, `BR-01`–`03`, `AC-01`, `AC-02`, `AC-07`, `AC-08`, `AC-15`, `AC-18` |

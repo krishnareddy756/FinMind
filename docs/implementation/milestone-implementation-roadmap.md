@@ -72,7 +72,7 @@ flowchart LR
 ### M3 — Consent Governance, KMS Encrypted Token Vault & Centralized Audit Store
 - **Scope:** Purpose-specific read-only consent lifecycle (`IAM-07`, `BR-03`), immutable `consent_history`, KMS envelope-encrypted token vault (`A-SEC-09`), ephemeral `oauth_auth_states` (`PF-04`/`DMD-016`), internal token broker (`/internal/v1/connections/{provider}/access-token`), centralized RabbitMQ `audit.event.v1` consumer (`A-MCS-07`), and Settings > Consents & Connections UI.
 - **Services Involved:** `consent-service` (`consent_audit_db`, 8 tables, **NO Redis**), `api-gateway` routes, `frontend/` (`settings/consents`).
-- **Prerequisites:** `M2`; Security sign-off on `PF-04` (`DMD-016`) & `OQ-54` (user-visible audit scope).
+- **Prerequisites:** `M2`; Security/PO sign-off on `ADR-008`, `PF-04` (`DMD-016`), `DMD-006` & `OQ-54` MVP scope, and gated `OQ-20`–`22`/`OQ-38` foundation *(all 4 M3 gates **Approved 11 Dec 2026**; legal export/deletion/retention/disconnect policies & `DEC-14` INDmoney remain Pending/Gated)*.
 - **Exact Deliverables:** `consent-service` (`9` public + `2` internal endpoints, Flyway `V001`–`V003` incl. `REVOKE UPDATE, DELETE` on `audit_events` & `consent_history`, `CHECK NOT insights:write`, `LocalAesKmsEmulator` + `AwsKmsEnvelopeClient`, RabbitMQ `audit.event.v1` consumer, `consent.{granted,revoked}.v1` outbox publisher).
 - **Tests:** `T-CONSENT`, `T-SEC-ISO`, `T-SEC-SECRETS` (zero plaintext tokens in DB/logs/responses), PostgreSQL role immutability test, `insights:write` rejection (`403`), WireMock stub provider OAuth PKCE + RFC 7009 `/revoke` test.
 - **Acceptance Criteria:** `AC-18`, `AC-07` (vault & event side), `AC-15`, `AC-02`.

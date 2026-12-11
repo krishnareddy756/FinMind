@@ -27,6 +27,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:finmind_local}
     password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:}}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         acknowledge-mode: manual

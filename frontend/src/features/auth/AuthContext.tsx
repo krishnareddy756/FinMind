@@ -22,7 +22,7 @@ export const AuthProvider: React.FC<{
   children: React.ReactNode;
   skipInitialRefresh?: boolean;
 }> = ({ children, skipInitialRefresh = false }) => {
-  const shouldSkipBootstrap = skipInitialRefresh || isStandalonePublicRoute();
+  const [shouldSkipBootstrap] = useState(() => skipInitialRefresh || isStandalonePublicRoute());
   const [user, setUser] = useState<AuthUserSummary | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(!shouldSkipBootstrap);
