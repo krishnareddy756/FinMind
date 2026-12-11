@@ -94,14 +94,41 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   return parseResponse<T>(response, path);
 }
 
-async function executeFetch(path: string, init: RequestInit): Promise<Response> {
+export async function apiRequestText(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<string> {
+  const { skipAuthRefresh = false, ...init } = options;
+  const response = await executeFetch(path, init, 'text/csv, application/problem+json');
+
+  if (response.status === 401 && !skipAuthRefresh && !path.startsWith('/api/v1/auth/')) {
+    const refreshedToken = await performSingleFlightRefresh();
+    if (refreshedToken) {
+      const retryResponse = await executeFetch(path, init, 'text/csv, application/problem+json');
+      return parseTextResponse(retryResponse, path);
+    }
+    inMemoryAccessToken = null;
+    sessionExpiredHandler?.('SESSION_EXPIRED');
+  }
+
+  return parseTextResponse(response, path);
+}
+
+async function executeFetch(
+  path: string,
+  init: RequestInit,
+  acceptHeader = 'application/json',
+): Promise<Response> {
   const correlationId = createCorrelationId();
   const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
+  if (!headers.has('Accept')) {
+    headers.set('Accept', acceptHeader);
+  }
   headers.set('X-Correlation-Id', correlationId);
   // M2 Gate 1 CSRF header required for cookie-authenticated endpoints (/auth/refresh, /auth/logout)
   headers.set('X-Requested-With', 'FinMind-SPA');
-  if (init.body && !headers.has('Content-Type')) {
+  const isMultipartForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  if (init.body && !isMultipartForm && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   if (inMemoryAccessToken && !headers.has('Authorization')) {
@@ -158,4 +185,11 @@ async function parseResponse<T>(response: Response, path: string): Promise<T> {
   }
 
   return (await response.json()) as T;
+}
+
+async function parseTextResponse(response: Response, path: string): Promise<string> {
+  if (!response.ok) {
+    await parseResponse<never>(response, path);
+  }
+  return response.text();
 }

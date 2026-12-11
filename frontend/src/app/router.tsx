@@ -11,6 +11,7 @@ import { VerifyEmailPage } from '../features/auth/VerifyEmailPage';
 import { ForgotPasswordPage, ResetPasswordPage } from '../features/auth/PasswordResetPages';
 import { PrivacyPolicyPage, TermsOfServicePage } from '../features/auth/LegalPages';
 import { SettingsGovernancePage } from '../features/consent/SettingsGovernancePage';
+import { ExpensesWorkspacePage } from '../features/expenses/ExpensesWorkspacePage';
 
 const ProtectedRoute: React.FC = () => {
   const { isAuthenticated, isBootstrapping } = useAuth();
@@ -109,17 +110,7 @@ export const AppRoutes: React.FC = () => (
             />
           }
         />
-        <Route
-          path="/expenses"
-          element={
-            <MilestonePlaceholderPage
-              title="Expenses & Budgets"
-              milestone="M4 & M5"
-              summary="Manual ledger transactions, CSV/XLSX import preview workflow, categories, and monthly budgets."
-              unavailableReason="Authenticated workspace active (M2). Expense and budget workflows connect in M4 and M5."
-            />
-          }
-        />
+        <Route path="/expenses" element={<ExpensesWorkspacePage />} />
         <Route
           path="/news"
           element={

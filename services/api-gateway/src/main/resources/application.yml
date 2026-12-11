@@ -37,6 +37,8 @@ spring:
               uri: ${EXPENSE_SERVICE_URL:http://localhost:8083}
               predicates:
                 - Path=/api/v1/transactions/**,/api/v1/categories/**,/api/v1/budgets/**,/api/v1/expenses/**
+              metadata:
+                response-timeout: 10000
             - id: expense-imports
               uri: ${EXPENSE_SERVICE_URL:http://localhost:8083}
               predicates:

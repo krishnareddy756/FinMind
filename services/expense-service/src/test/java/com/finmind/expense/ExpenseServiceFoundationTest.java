@@ -2,9 +2,21 @@ package com.finmind.expense;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.finmind.common.messaging.MessagingConstants;
 import com.finmind.common.web.CorrelationIdFilter;
+import com.finmind.expense.repository.CategoryRepository;
+import com.finmind.expense.repository.DuplicateMatchRuleRepository;
+import com.finmind.expense.repository.ImportBatchRepository;
+import com.finmind.expense.repository.ImportStagedRowRepository;
+import com.finmind.expense.repository.ImportValidationErrorRepository;
+import com.finmind.expense.repository.OutboxEventRepository;
+import com.finmind.expense.repository.ProcessedEventRepository;
+import com.finmind.expense.repository.TransactionRepository;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,20 +26,43 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+        "spring.data.jpa.repositories.enabled=false",
+        "finmind.outbox.relay-enabled=false",
         "HEALTH_RABBIT_ENABLED=false",
         "HEALTH_REDIS_ENABLED=false",
         "spring.rabbitmq.listener.simple.auto-startup=false"
 })
 @AutoConfigureMockMvc
 class ExpenseServiceFoundationTest {
+
+    @MockitoBean
+    private CategoryRepository categoryRepository;
+
+    @MockitoBean
+    private TransactionRepository transactionRepository;
+
+    @MockitoBean
+    private ImportBatchRepository importBatchRepository;
+
+    @MockitoBean
+    private ImportStagedRowRepository importStagedRowRepository;
+
+    @MockitoBean
+    private ImportValidationErrorRepository importValidationErrorRepository;
+
+    @MockitoBean
+    private DuplicateMatchRuleRepository duplicateMatchRuleRepository;
+
+    @MockitoBean
+    private OutboxEventRepository outboxEventRepository;
+
+    @MockitoBean
+    private ProcessedEventRepository processedEventRepository;
 
     @Autowired
     private MockMvc mockMvc;
@@ -49,6 +84,18 @@ class ExpenseServiceFoundationTest {
     }
 
     @Test
+    void unauthenticatedTransactionsRouteReturnsRfc9457Unauthorized() throws Exception {
+        UUID corrId = UUID.randomUUID();
+        mockMvc.perform(get("/api/v1/transactions")
+                        .header(CorrelationIdFilter.HEADER_NAME, corrId.toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(CorrelationIdFilter.HEADER_NAME, corrId.toString()))
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.correlationId").value(corrId.toString()))
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
     void unknownRouteReturnsStandardRfc9457NotFoundEnvelope() throws Exception {
         UUID corrId = UUID.randomUUID();
         mockMvc.perform(get("/api/v1/does-not-exist-m1")
@@ -67,7 +114,7 @@ class ExpenseServiceFoundationTest {
     }
 
     @Test
-    void architectureEnforcesZeroCrossServiceAndJackson2DatabindIsolation() {
+    void architectureEnforcesZeroCrossServiceRedisAwsAndJackson2Isolation() {
         var classes = new ClassFileImporter().importPackages("com.finmind.expense");
         noClasses()
                 .should().dependOnClassesThat().resideInAnyPackage(
@@ -78,6 +125,7 @@ class ExpenseServiceFoundationTest {
                         "com.finmind.news..",
                         "com.finmind.aicfo..",
                         "com.finmind.gateway..",
+                        "software.amazon.awssdk..",
                         "com.fasterxml.jackson.databind..")
                 .check(classes);
         noClasses()
