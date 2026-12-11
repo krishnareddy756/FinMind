@@ -13,7 +13,11 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"HEALTH_REDIS_ENABLED=false"})
+        properties = {
+            "HEALTH_REDIS_ENABLED=false",
+            "finmind.gateway.security.revocation-check-enabled=false",
+            "finmind.gateway.security.rate-limit-enabled=false"
+        })
 class ApiGatewayFoundationTest {
 
     @LocalServerPort

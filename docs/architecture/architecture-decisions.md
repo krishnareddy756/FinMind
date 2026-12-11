@@ -18,7 +18,7 @@
 | [ADR-004](#adr-004) | Synchronous REST and Justified Asynchronous RabbitMQ Communication | **Approved** | `DEC-03` |
 | [ADR-005](#adr-005) | PostgreSQL Database-per-Service Ownership and Selective Redis Usage | **Approved** | `DEC-05`, `DEC-06` |
 | [ADR-006](#adr-006) | Backend Technology Baseline (Java 21, Spring Boot 4.2.0, Spring AI 2.1.0, Spring Cloud 2026.0.0) | **Proposed** | `DEC-07`, `DEC-09`, `OQ-02` |
-| [ADR-007](#adr-007) | Centralized Identity with Asymmetric JWT/JWKS Propagation and Downstream Verification | **Proposed** | `OQ-03`, `OQ-17`–`19` |
+| [ADR-007](#adr-007) | Centralized Identity with Asymmetric JWT/JWKS Propagation and Downstream Verification | **Approved** *(10 Dec 2026)* | `OQ-03`, `OQ-17`–`19`, `OQ-23` |
 | [ADR-008](#adr-008) | Isolated Consent Service, KMS Envelope Encryption for Provider Tokens and Async Audit Trail | **Proposed** | `IAM-07`, `A-SEC-09`, `A-MCS-07` |
 | [ADR-009](#adr-009) | AI CFO Orchestration via Spring AI and Platform-Managed Gemini Developer API (Paid Tier) | **Approved** *(Model selection Proposed)* | `DEC-09`, `DEC-11`, `OQ-13`, `OQ-14` |
 | [ADR-010](#adr-010) | Deterministic Calculation Ownership and Zero-`userId` Read-Only AI Tool Guardrails | **Approved** | `BR-01`, `BR-02`, `BR-09`, `AI-16` |
@@ -117,15 +117,15 @@
 
 ### <a id="adr-007"></a>ADR-007: Centralized Identity with Asymmetric JWT/JWKS Propagation and Downstream Verification
 - **Decision ID:** `ADR-007`
-- **Status:** **Proposed** *(Addresses `OQ-03`; awaits Security & PO sign-off on cookie vs Bearer transport and exact TTLs)*
+- **Status:** **Approved** *(Product Owner M2 Security Decision Gate Sign-Off — 10 December 2026; resolves `OQ-03`, `OQ-17`, `OQ-18`, `OQ-19`, `OQ-23`)*
 - **Context:** Under physical microservices (`DEC-01`), every backend service and AI tool call must enforce strict per-user authorization (`BR-01`, `AC-02`) while supporting immediate session revocation (`IAM-03`) and a future mobile app (`A-TECH-09`).
 - **Considered Alternatives:**
   1. Shared sticky server-side HTTP session in Redis read by every microservice (couples all services to Spring Session internals; harder for mobile clients).
   2. Gateway-only authentication forwarding unsigned `X-User-Id` headers (violates zero-trust; single misconfiguration enables full cross-user IDOR).
-  3. Central `identity-service` issuing short-lived asymmetric JWTs (`RS256`/`ES256`) + public JWKS + rotating refresh tokens + Redis `jti` revocation denylist, with **independent JWT validation in `api-gateway` AND every downstream service**.
-- **Chosen Approach:** Alternative 3 — asymmetric JWT/JWKS propagation with zero-trust downstream verification and strict header stripping at `api-gateway`.
-- **Rationale:** Decouples services from `identity_db`, prevents forged-header IDOR (proven in Spike 4), supports stateless horizontal scaling and future mobile clients, and honors immediate revocation via short TTL + Redis `jti` check.
-- **Consequences:** Requires key-rotation runbook for JWKS, Redis availability for immediate revocation checks, and Security sign-off on exact cookie/CSRF/Bearer transport (`OQ-03`) and password/linking policies (`OQ-17`, `OQ-18`).
+  3. Central `identity-service` issuing short-lived asymmetric JWTs (`RS256` RSA-2048 with `kid` key rotation, 15 min TTL, `iss=https://api.finmind.app`, `aud=finmind-api`) + public JWKS (`/.well-known/jwks.json`) + rotating opaque 256-bit refresh tokens (14-day TTL, SHA-256 hashed in `identity_db`, family-wide replay revocation, `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookie with `Secure=true` in prod and Origin/Referer + `X-Requested-With` CSRF verification) + Redis `id:rev:<jti>` revocation denylist, with **independent JWT validation in `api-gateway` AND every downstream service**.
+- **Chosen Approach:** Alternative 3 — approved 10 December 2026 with Argon2id (`19 MiB`, `2` iterations, `p=1`), 12–128 char password complexity, 5-failure/15-min lockout, 24h email verification / 1h password-reset tokens, verified-email requirement before login (`403 EMAIL_NOT_VERIFIED`), Google OIDC disabled by default in M2 (explicit linking only when enabled), and required `tosVersion` (`v1.0` default).
+- **Rationale:** Decouples services from `identity_db`, prevents forged-header IDOR (proven in Spike 4), supports stateless horizontal scaling and future mobile clients, keeps access tokens strictly in React memory, and honors immediate revocation via short TTL + Redis `jti` check.
+- **Consequences:** Requires key-rotation runbook for JWKS, Redis availability for immediate revocation checks and auth rate limiting (`10 req/min`), and production KMS/Secrets Manager key custody outside source control.
 
 ---
 

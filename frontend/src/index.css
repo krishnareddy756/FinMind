@@ -285,3 +285,119 @@ a {
     background-color: #f0fdfa;
   }
 }
+
+.fm-eyebrow {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--fm-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fm-auth-wrapper {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.fm-auth-card {
+  width: 100%;
+  max-width: 440px;
+}
+
+.fm-legal-card {
+  width: 100%;
+  max-width: 680px;
+}
+
+.fm-auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.1rem;
+}
+
+.fm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.fm-field label {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.fm-field input {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fm-border);
+  font-size: 0.95rem;
+  background-color: #ffffff;
+  color: var(--fm-text);
+}
+
+.fm-field input[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+
+.fm-field-error {
+  color: var(--fm-error-text);
+  font-size: 0.82rem;
+}
+
+.fm-policy-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: var(--fm-text-muted);
+}
+
+.fm-policy-list .fm-ok {
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.fm-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.86rem;
+}
+
+.fm-checkbox-row input {
+  margin-top: 3px;
+}
+
+.fm-link {
+  color: var(--fm-primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.fm-btn-full {
+  width: 100%;
+  padding: 10px 16px;
+}
+
+.fm-btn-outline {
+  background-color: transparent;
+  color: var(--fm-text);
+  border-color: var(--fm-border);
+}
+
+.fm-btn-outline:hover {
+  background-color: #f1f5f9;
+}
+
+.fm-auth-footer {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--fm-text-muted);
+}

@@ -7,7 +7,8 @@
 | Endpoint Count | **18** public `/api/v1/` endpoints + **1** JWKS discovery (`/.well-known/jwks.json`) |
 | Data Model Ref | [identity-service-data-model.md](../data-models/identity-service-data-model.md) |
 | BRD Requirements | `IAM-01`–`IAM-06`, `BR-01`, `BR-14`, `DEC-12`, `A-SEC-01`–`05`, `AC-01`, `AC-02`, `PAC-01`–`04` |
-| Unresolved OQs Preserved | `OQ-03` (token TTL & cookie vs Bearer transport), `OQ-15` (prod email vendor), `OQ-17` (password rules & lockout count), `OQ-18` (Google linking UX), `OQ-19` (sensitive integrations gate), `OQ-20` (export format), `OQ-21` (deletion grace window), `OQ-23` (ToS versioning), `OQ-47` (supported locales) |
+| Approved Decisions (10 Dec 2026) | `ADR-007`, `OQ-03` (`RS256` 15m / 14d `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookie + Origin/Referer & `X-Requested-With` CSRF), `OQ-17` (Argon2id `19 MiB/2/1`, 12–128 chars, 5-fail/15m lock, 24h verify / 1h reset), `OQ-18` (Google OIDC disabled in M2; no silent linking), `OQ-19` (verified email required for login `403 EMAIL_NOT_VERIFIED` & integrations), `OQ-23` (`tosVersion` `v1.0` required) |
+| Unresolved OQs Preserved | `OQ-15` (prod email vendor), `OQ-20` (export format), `OQ-21` (deletion grace window), `OQ-47` (supported locales) |
 
 ---
 
@@ -16,7 +17,8 @@
 - **Public endpoints** (`/api/v1/auth/**` except `POST /auth/logout`, plus `GET /.well-known/jwks.json`) require no JWT; protected by strict Redis IP/account brute-force rate limiting (`10 req/min` per IP).
 - **Protected endpoints** (`POST /api/v1/auth/logout`, `/api/v1/me/**`) require a valid asymmetric JWT (`RS256`/`ES256`, `Authorization: Bearer <token>`) not present in Redis `id:rev:<jti>`.
 - **Authorization Rule:** Every `/api/v1/me/**` operation resolves `userId` strictly from the verified JWT `sub` claim (never from request body or headers — `BR-01`). Attempting to revoke another user's `sessionId` or read another user's `requestId` returns `404 RESOURCE_NOT_FOUND` (`AC-02`).
-- **Cookie vs Bearer Refresh Posture (`OQ-03`):** Web clients receive rotating opaque refresh tokens via `HttpOnly; Secure; SameSite=Strict` cookie (with optional JSON body transport for future mobile clients `A-TECH-09` pending Security sign-off in `OQ-03`).
+- **Cookie & CSRF Refresh Posture (`ADR-007` / `OQ-03`, Approved 10 Dec 2026):** Web clients receive rotating opaque 256-bit refresh tokens (14-day TTL) via `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookie (`Secure=true` in prod; configurable for local HTTP dev) with mandatory Origin/Referer + `X-Requested-With` CSRF checks on `/api/v1/auth/refresh` and `/api/v1/auth/logout`. Access JWTs (`RS256`, 15-min TTL) are kept in React memory only.
+- **Email Verification & Google OIDC Gates (`OQ-18` / `OQ-19`, Approved 10 Dec 2026):** `POST /api/v1/auth/login` verifies password first and returns `403 EMAIL_NOT_VERIFIED` for unverified accounts (invalid passwords always return `401 INVALID_CREDENTIALS`). Google OIDC endpoints remain disabled by default in M2 (`503 FEATURE_DISABLED` / not active in UI).
 
 ---
 

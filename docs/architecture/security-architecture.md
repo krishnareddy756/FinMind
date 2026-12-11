@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | SDD Phase | Phase 1 — System Architecture Specification |
-| Status | **Proposed — Pending Product-Owner & Security Reviewer Approval** |
+| Status | **M2 Auth Architecture (`ADR-007`) Approved 10 Dec 2026 — Consent/KMS (`ADR-008`) & Launch Compliance Remain Proposed** |
 | Date | 10 December 2026 |
 | Governing Decisions | [DEC-01](../decisions/decision-register.md#dec-01), [DEC-11](../decisions/decision-register.md#dec-11), [ADR-007](architecture-decisions.md#adr-007), [ADR-008](architecture-decisions.md#adr-008) |
 | BRD References | §12 (`A-SEC-01`–`A-SEC-26`), `IAM-01`–`07`, `BR-01`–`03`, `AC-01`, `AC-02`, `AC-07`, `AC-08`, `AC-15`, `AC-18` |
@@ -79,13 +79,15 @@ sequenceDiagram
 
 ## 3. Central Authentication and JWT/JWKS Propagation (`ADR-007`)
 
-- **Proposed Token Architecture (Addresses `OQ-03` — Pending Final Security Sign-Off):**
-  - **Access Token:** Short-lived (`10–15 min`), stateless asymmetric JWT (`RS256` or `ES256`) signed by `identity-service` private key, carrying minimal claims: `iss`, `sub` (canonical `userId` UUID), `aud` (`finmind-api`), `jti` (unique token ID), `iat`, `exp`, `email_verified` (boolean gate for sensitive integrations `IAM-01`), and `scope`/`roles`. **Zero PII financial amounts or provider tokens inside JWT claims.**
-  - **Public Key Distribution (JWKS):** `identity-service` exposes `/.well-known/jwks.json` supporting seamless key rotation via `kid` header. `api-gateway` and all 7 domain services cache JWKS locally and refresh automatically on unknown `kid`.
-  - **Refresh Token & Delivery Posture:** Rotating, opaque, hashed refresh tokens persisted in `identity_db` (`RefreshSession`) with reuse detection (revoking the entire session family if a rotated token is replayed). For web clients, delivering the refresh token via `HttpOnly`, `Secure`, `SameSite=Lax/Strict` cookie while keeping the short-lived access token in memory (or `HttpOnly` cookie with CSRF protection) mitigates XSS token theft while preserving clean Bearer-token compatibility for the future mobile client (`A-TECH-09`). Exact cookie vs Bearer transport and CSRF configuration require final Security sign-off in `OQ-03`.
-  - **Immediate Revocation (`IAM-03`):** On sign-out, password reset, or account deletion, `identity-service` revokes refresh rows in `identity_db` and writes active access-token `jti` entries to Redis with TTL matching remaining access-token lifetime.
-  - **Email Verification Gate (`IAM-01`, `OQ-19`):** Unverified email accounts cannot initiate external provider connections (`consent-service` checks `email_verified=true`).
-  - **Password & Account Recovery (`IAM-01`, `IAM-05`, `OQ-17`):** Strong adaptive hashing (`Argon2id` or `BCrypt`, `A-SEC-04`); single-use, time-limited, hashed verification and recovery tokens. Exact password rules, lockout thresholds, token TTL, and MFA exclusion (`OQ-17`) remain open for Security approval.
+- **Approved Token Architecture (`ADR-007`, `OQ-03`, `OQ-17`–`19`, `OQ-23` — Approved 10 December 2026):**
+  - **Access Token:** Short-lived (**`15 minutes`**), stateless asymmetric JWT (**`RS256`**, RSA 2048-bit with `kid` key rotation) signed by `identity-service` private key, carrying minimal claims: `iss` (default `https://api.finmind.app`), `sub` (canonical `userId` UUID), `aud` (`finmind-api`), `jti` (unique token ID), `sid` (session ID), `iat`, `exp`, `email_verified` (`true`), and `scope`. Held strictly in **React memory** (never `localStorage`/`sessionStorage`). **Zero PII financial amounts or provider tokens inside JWT claims.**
+  - **Public Key Distribution (JWKS):** `identity-service` exposes `GET /.well-known/jwks.json` supporting seamless key rotation via `kid` header. `api-gateway` and all 7 domain services cache JWKS locally and refresh automatically on unknown `kid`.
+  - **Refresh Token & Delivery Posture:** Rotating, opaque 256-bit refresh tokens (SHA-256 hashed in `refresh_sessions`), **`14-day` TTL**, with family-wide replay/reuse revocation (`401 REFRESH_TOKEN_REUSE_DETECTED`). Delivered via `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookie (`Secure=true` in production; configurable for local HTTP dev) with **Origin/Referer + `X-Requested-With` CSRF verification** on refresh and logout.
+  - **Immediate Revocation (`IAM-03`):** On sign-out, session revocation, password reset, or account deletion, `identity-service` revokes `refresh_sessions` rows in `identity_db` and writes active access-token `jti` entries to Redis (`id:rev:<jti>`) with TTL matching remaining access-token lifetime.
+  - **Email Verification Gate (`IAM-01`, `OQ-19`):** Login requires `email_verified = true` (returns `403 EMAIL_NOT_VERIFIED` only after valid password verification; invalid credentials always return uniform `401 INVALID_CREDENTIALS`). External provider connections (`consent-service`) also enforce `email_verified = true`.
+  - **Password, Lockout & Recovery (`IAM-01`, `IAM-05`, `OQ-17`):** **Argon2id** (`19 MiB` memory, `2` iterations, parallelism `1`); length `12–128` chars with upper/lower/digit/special; `5` consecutive failures trigger a `15-minute` lockout (`403 ACCOUNT_LOCKED`); Redis IP auth rate limit `10 req/min`; single-use SHA-256 tokens (`24h` email verification, `1h` password reset; resend cooldown `60s`, max `3` per `15 min`); MFA out of MVP scope.
+  - **Google OIDC (`OQ-18`):** Disabled by default in M2; silent account linking is permanently forbidden (`409 IDENTITY_LINK_VERIFICATION_REQUIRED`).
+  - **Terms & Privacy (`OQ-23`):** Explicit `tosVersion` acceptance (`finmind.auth.current-tos-version`, default `v1.0`) required on registration and stored with UTC `tos_accepted_at`.
 
 ---
 

@@ -61,7 +61,7 @@ flowchart LR
 ### M2 — Identity, API Gateway & Frontend Authentication Shell
 - **Scope:** Full authentication (`IAM-01`–`IAM-05`), Google OIDC login/verified linking, asymmetric JWT/JWKS, rotating refresh sessions + Redis `id:rev:<jti>`, User Profile (`INR` default), `api-gateway` edge routing/rate-limiting/forged-header stripping, and React auth + onboarding + responsive navigation shell (`A-UX-01`/`07`).
 - **Services Involved:** `identity-service` (`identity_db`, 9 tables), `api-gateway` (Redis `gw:*`), `frontend/` (`auth/`, `onboarding/`, `settings/profile+sessions`).
-- **Prerequisites:** `M1` exit gate; Security/PO sign-off on `OQ-03` (cookie vs Bearer transport & TTLs), `OQ-17` (password & lockout policy), `OQ-18` (Google linking UX), `OQ-19` (email-verified gate), `OQ-23` (ToS version), `OQ-47` (locales).
+- **Prerequisites:** `M1` exit gate; Security/PO sign-off on `ADR-007`, `OQ-03`, `OQ-17`, `OQ-18`, `OQ-19`, `OQ-23` *(all 5 M2 security gates **Approved 10 Dec 2026**; `OQ-47` locale list remains pending for non-English expansion)*.
 - **Exact Deliverables:** `identity-service` (`18` public + `1` JWKS + `1` internal `/users/me/preferences`, Flyway `V001`–`V002`, Mailpit SMTP); `api-gateway` (WebFlux routes, `/internal/**` `403` block, Redis rate limiter, JWKS + revocation check); React login/register/verify/reset/profile/sessions screens.
 - **Tests:** `T-IAM`, `T-SEC-ISO` (profile/session IDOR), `T-SEC-SECRETS`, Spring Security `7.2` error-dispatch verification, Gateway `WebTestClient` header-stripping & `429` tests, Playwright auth + responsive shell E2E.
 - **Acceptance Criteria:** `AC-01`, `AC-02` (IAM slice), `PAC-01`, `PAC-02`, `PAC-03`.

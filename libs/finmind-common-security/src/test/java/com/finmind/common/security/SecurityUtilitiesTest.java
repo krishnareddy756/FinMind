@@ -27,6 +27,20 @@ class SecurityUtilitiesTest {
     }
 
     @Test
+    void secretRedactorScrubsCompleteArgon2idPhcHashStrings() {
+        String raw = "AuthIdentityEntity{passwordHash=$argon2id$v=19$m=19456,t=2,p=1$CLiWOD1CN0ZBmK8Fo0AFJg$R0iJqImTlhdxNLd3uHwfDnjtRe3UvgQduu+BnnHlAoE, updatedAt=2026-12-10T17:49:54Z}";
+
+        String redacted = SecretRedactor.redact(raw);
+
+        assertThat(redacted).doesNotContain("argon2id");
+        assertThat(redacted).doesNotContain("t=2,p=1");
+        assertThat(redacted).doesNotContain("CLiWOD1CN0ZBmK8Fo0AFJg");
+        assertThat(redacted).doesNotContain("R0iJqImTlhdxNLd3uHwfDnjtRe3UvgQduu+BnnHlAoE");
+        assertThat(redacted).contains("passwordHash=[REDACTED]");
+        assertThat(redacted).contains("updatedAt=2026-12-10T17:49:54Z");
+    }
+
+    @Test
     void jwtUserContextExtractorReadsSubAndScopes() {
         UUID userId = UUID.randomUUID();
         Jwt jwt = new Jwt(

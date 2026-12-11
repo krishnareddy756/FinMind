@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.finmind.common.messaging.MessagingConstants;
 import com.finmind.common.web.CorrelationIdFilter;
+import com.finmind.identity.repository.AuthIdentityRepository;
+import com.finmind.identity.repository.RefreshSessionRepository;
+import com.finmind.identity.repository.UserProfileRepository;
+import com.finmind.identity.repository.UserRepository;
+import com.finmind.identity.repository.VerificationTokenRepository;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,6 +19,7 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -22,12 +28,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration",
+        "spring.data.jpa.repositories.enabled=false",
         "HEALTH_RABBIT_ENABLED=false",
         "HEALTH_REDIS_ENABLED=false",
         "spring.rabbitmq.listener.simple.auto-startup=false"
 })
 @AutoConfigureMockMvc
 class IdentityServiceFoundationTest {
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private UserProfileRepository userProfileRepository;
+
+    @MockitoBean
+    private AuthIdentityRepository authIdentityRepository;
+
+    @MockitoBean
+    private RefreshSessionRepository refreshSessionRepository;
+
+    @MockitoBean
+    private VerificationTokenRepository verificationTokenRepository;
 
     @Autowired
     private MockMvc mockMvc;
