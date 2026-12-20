@@ -10,7 +10,7 @@ spring:
   datasource:
     url: ${ANALYTICS_DB_URL:jdbc:postgresql://localhost:5432/analytics_db}
     username: ${ANALYTICS_DB_USER:analytics_app}
-    password: ${ANALYTICS_DB_PASSWORD:}
+    password: ${ANALYTICS_DB_PASS:${ANALYTICS_DB_PASSWORD:}}
     hikari:
       maximum-pool-size: ${DB_POOL_MAX:15}
   jpa:
@@ -20,13 +20,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    user: ${ANALYTICS_DB_MIGRATOR_USER:${ANALYTICS_DB_USER:analytics_app}}
-    password: ${ANALYTICS_DB_MIGRATOR_PASSWORD:${ANALYTICS_DB_PASSWORD:}}
+    user: ${ANALYTICS_MIGRATOR_USER:${ANALYTICS_DB_MIGRATOR_USER:${ANALYTICS_DB_USER:analytics_app}}}
+    password: ${ANALYTICS_MIGRATOR_PASS:${ANALYTICS_DB_MIGRATOR_PASSWORD:${ANALYTICS_DB_PASS:${ANALYTICS_DB_PASSWORD:}}}}
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:finmind}
-    password: ${RABBITMQ_PASSWORD:}
+    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:}}
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         acknowledge-mode: manual
@@ -36,9 +38,27 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+
 finmind:
-  gates:
-    fx-provider-enabled: ${FX_PROVIDER_ENABLED:false}
+  outbox:
+    relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
+    relay-interval-ms: ${OUTBOX_RELAY_INTERVAL_MS:1000}
+  analytics:
+    auth:
+      jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+      issuer: ${FINMIND_AUTH_ISSUER:https://api.finmind.app}
+      audience: ${FINMIND_AUTH_AUDIENCE:finmind-api}
+    clients:
+      expense-base-url: ${EXPENSE_SERVICE_URL:http://localhost:8083}
+      connect-timeout-ms: ${ANALYTICS_CLIENT_CONNECT_TIMEOUT_MS:1500}
+      read-timeout-ms: ${ANALYTICS_CLIENT_READ_TIMEOUT_MS:3000}
+    cache:
+      dashboard-ttl-seconds: ${ANALYTICS_CACHE_TTL_SECONDS:120}
+      fx-ttl-seconds: ${ANALYTICS_FX_CACHE_TTL_SECONDS:300}
+    gates:
+      fx-provider-enabled: ${FX_PROVIDER_ENABLED:false}
+      savings-formula-approved: ${SAVINGS_FORMULA_APPROVED:false}
+      data-rights-execution-enabled: ${FINMIND_DATA_RIGHTS_EXECUTION_ENABLED:false}
 
 management:
   endpoints:

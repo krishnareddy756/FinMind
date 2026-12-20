@@ -7,6 +7,7 @@ import com.finmind.expense.api.ExpenseDtos.UpdateCategoryRequest;
 import com.finmind.expense.domain.CategoryEntity;
 import com.finmind.expense.domain.CategoryType;
 import com.finmind.expense.messaging.ExpenseOutboxEmitter;
+import com.finmind.expense.repository.BudgetRepository;
 import com.finmind.expense.repository.CategoryRepository;
 import com.finmind.expense.repository.TransactionRepository;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -28,16 +29,19 @@ public class CategoryService {
 
     private final CategoryRepository categoryRepository;
     private final TransactionRepository transactionRepository;
+    private final BudgetRepository budgetRepository;
     private final ExpenseOutboxEmitter outboxEmitter;
     private final Clock clock;
 
     public CategoryService(
             CategoryRepository categoryRepository,
             TransactionRepository transactionRepository,
+            BudgetRepository budgetRepository,
             ExpenseOutboxEmitter outboxEmitter,
             Clock clock) {
         this.categoryRepository = categoryRepository;
         this.transactionRepository = transactionRepository;
+        this.budgetRepository = budgetRepository;
         this.outboxEmitter = outboxEmitter;
         this.clock = clock;
     }
@@ -132,12 +136,13 @@ public class CategoryService {
                     HttpStatus.FORBIDDEN, "SYSTEM_CATEGORY_IMMUTABLE", "System default categories cannot be deleted.");
         }
         boolean hasTransactions = transactionRepository.existsByUserIdAndCategoryIdAndDeletedAtIsNull(userId, categoryId);
-        if (hasTransactions) {
+        boolean hasBudgets = budgetRepository.existsByUserIdAndCategoryIdAndDeletedAtIsNull(userId, categoryId);
+        if (hasTransactions || hasBudgets) {
             if (reassignToCategoryId == null) {
                 throw ExpenseApiErrors.of(
                         HttpStatus.UNPROCESSABLE_ENTITY,
                         "CATEGORY_IN_USE",
-                        "Category has existing transactions. Specify reassignToCategoryId or deactivate the category instead.");
+                        "Category has existing transactions or active budgets. Specify reassignToCategoryId or deactivate the category instead.");
             }
             if (reassignToCategoryId.equals(categoryId)) {
                 throw ExpenseApiErrors.of(
@@ -152,7 +157,26 @@ public class CategoryService {
                             HttpStatus.NOT_FOUND,
                             "RESOURCE_NOT_FOUND",
                             "Target reassignment category was not found or is inactive."));
-            transactionRepository.reassignCategoryForUser(userId, categoryId, target.getId());
+            if (hasTransactions) {
+                transactionRepository.reassignCategoryForUser(userId, categoryId, target.getId());
+            }
+            if (hasBudgets) {
+                Instant now = clock.instant();
+                for (var b : budgetRepository.findActiveForUser(userId, null)) {
+                    if (categoryId.equals(b.getCategoryId())) {
+                        if (budgetRepository.existsActiveCategoryBudget(userId, target.getId(), b.getPeriodYm())) {
+                            throw ExpenseApiErrors.of(
+                                    HttpStatus.CONFLICT,
+                                    "DUPLICATE_RESOURCE",
+                                    "Target reassignment category already has an active budget for period "
+                                            + b.getPeriodYm() + ".");
+                        }
+                        b.reassignCategory(target.getId(), now);
+                        budgetRepository.save(b);
+                    }
+                }
+                budgetRepository.flush();
+            }
         }
 
         category.softDelete(clock.instant());

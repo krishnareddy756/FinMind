@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.finmind.common.messaging.MessagingConstants;
 import com.finmind.common.web.CorrelationIdFilter;
+import com.finmind.expense.repository.BudgetRepository;
 import com.finmind.expense.repository.CategoryRepository;
 import com.finmind.expense.repository.DuplicateMatchRuleRepository;
 import com.finmind.expense.repository.ImportBatchRepository;
@@ -42,6 +43,9 @@ class ExpenseServiceFoundationTest {
 
     @MockitoBean
     private CategoryRepository categoryRepository;
+
+    @MockitoBean
+    private BudgetRepository budgetRepository;
 
     @MockitoBean
     private TransactionRepository transactionRepository;

@@ -1,8 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  QueryClient,
+  QueryClientContext,
+  QueryClientProvider,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { FinMindApiError } from '../../shared/api/httpClient';
+import { queryKeys } from '../../shared/api/queryKeys';
 import { LoadingSkeleton } from '../../shared/components/states/FinancialStates';
+import { AuthContext } from '../auth/useAuth';
 import { ConfirmDialog } from '../consent/ConfirmDialog';
+import { BudgetsSection } from './BudgetsSection';
 import { CsvImportSection } from './CsvImportSection';
+import { ExpenseAnalyticsSection } from './ExpenseAnalyticsSection';
 import {
   expenseApi,
   type CategoryDto,
@@ -42,7 +52,28 @@ function triggerCsvDownload(filename: string, csvContent: string): void {
   URL.revokeObjectURL(objectUrl);
 }
 
-export const ExpensesWorkspacePage: React.FC = () => {
+const OptionalQueryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const existingClient = useContext(QueryClientContext);
+  const [fallbackClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, refetchOnWindowFocus: false },
+        },
+      }),
+  );
+  if (existingClient) {
+    return <>{children}</>;
+  }
+  return <QueryClientProvider client={fallbackClient}>{children}</QueryClientProvider>;
+};
+
+const ExpensesWorkspaceInner: React.FC = () => {
+  const queryClient = useQueryClient();
+  const auth = useContext(AuthContext);
+  const userId = auth?.user?.userId ?? 'local-user';
+
+  const [activeTab, setActiveTab] = useState<'ledger' | 'budgets' | 'analytics'>('ledger');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
@@ -173,6 +204,13 @@ export const ExpensesWorkspacePage: React.FC = () => {
     };
   }, [loadWorkspace]);
 
+  const invalidateBudgetAndAnalyticsQueries = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.budgetsRoot(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.expenseAnalyticsRoot(userId) }),
+    ]);
+  }, [queryClient, userId]);
+
   const resetForm = (cats = categories) => {
     setEditingTx(null);
     setTxType('EXPENSE');
@@ -249,7 +287,7 @@ export const ExpensesWorkspacePage: React.FC = () => {
         setFeedback({ kind: 'success', text: 'Transaction recorded in your ledger.' });
       }
       resetForm();
-      await loadWorkspace(true);
+      await Promise.all([loadWorkspace(true), invalidateBudgetAndAnalyticsQueries()]);
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -276,7 +314,7 @@ export const ExpensesWorkspacePage: React.FC = () => {
       }
       setDeleteTarget(null);
       setFeedback({ kind: 'success', text: 'Transaction deleted.' });
-      await loadWorkspace(true);
+      await Promise.all([loadWorkspace(true), invalidateBudgetAndAnalyticsQueries()]);
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -359,13 +397,50 @@ export const ExpensesWorkspacePage: React.FC = () => {
       <div className="fm-card">
         <p className="fm-eyebrow">Authoritative Personal Ledger · INR Default (DEC-12 · DEC-13)</p>
         <h1 id="expenses-page-title" style={{ margin: '6px 0 8px' }}>
-          Transactions &amp; CSV Statement Import
+          {activeTab === 'ledger'
+            ? 'Transactions & CSV Statement Import'
+            : activeTab === 'budgets'
+              ? 'Monthly Spending Budgets'
+              : 'Deterministic Spending Analytics'}
         </h1>
-        <p style={{ margin: 0, color: 'var(--fm-text-muted)' }}>
-          Record income, expenses, transfers, refunds, and SIP investment contributions, or stage
-          CSV statements through preview and duplicate resolution before explicit ledger commit.
-          Monthly budgets and spending analytics connect in M5.
+        <p style={{ margin: '0 0 14px', color: 'var(--fm-text-muted)' }}>
+          Record income, expenses, transfers, refunds, and SIP investment contributions, stage CSV
+          statements through preview before explicit commit, and track deterministic monthly budgets
+          and spending analytics.
         </p>
+
+        <div className="fm-tabs" role="tablist" aria-label="Expenses workspace sections">
+          <button
+            type="button"
+            role="tab"
+            id="tab-ledger"
+            aria-selected={activeTab === 'ledger'}
+            className="fm-tab-btn"
+            onClick={() => setActiveTab('ledger')}
+          >
+            Transactions &amp; CSV
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-budgets"
+            aria-selected={activeTab === 'budgets'}
+            className="fm-tab-btn"
+            onClick={() => setActiveTab('budgets')}
+          >
+            Monthly Budgets
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-analytics"
+            aria-selected={activeTab === 'analytics'}
+            className="fm-tab-btn"
+            onClick={() => setActiveTab('analytics')}
+          >
+            Spending Analytics
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -392,7 +467,13 @@ export const ExpensesWorkspacePage: React.FC = () => {
         </div>
       )}
 
-      {!loading && !loadError && (
+      {!loading && !loadError && activeTab === 'budgets' && (
+        <BudgetsSection categories={categories} />
+      )}
+
+      {!loading && !loadError && activeTab === 'analytics' && <ExpenseAnalyticsSection />}
+
+      {!loading && !loadError && activeTab === 'ledger' && (
         <>
           {/* Create / Edit Transaction Card */}
           <article className="fm-card" aria-labelledby="tx-form-heading">
@@ -839,7 +920,9 @@ export const ExpensesWorkspacePage: React.FC = () => {
           {/* Two-Step CSV Import Pipeline */}
           <CsvImportSection
             recentBatches={recentBatches}
-            onImportCommitted={() => loadWorkspace(true)}
+            onImportCommitted={async () => {
+              await Promise.all([loadWorkspace(true), invalidateBudgetAndAnalyticsQueries()]);
+            }}
           />
         </>
       )}
@@ -861,3 +944,9 @@ export const ExpensesWorkspacePage: React.FC = () => {
     </section>
   );
 };
+
+export const ExpensesWorkspacePage: React.FC = () => (
+  <OptionalQueryProvider>
+    <ExpensesWorkspaceInner />
+  </OptionalQueryProvider>
+);

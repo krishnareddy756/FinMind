@@ -35,7 +35,7 @@ class ExpensePostgresFlywayIT {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void flywayV001ThroughV004ProvisionAllTablesAndSeedDefaults() {
+    void flywayV001ThroughV005ProvisionAllTablesAndSeedDefaults() {
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
                 String.class);
@@ -45,6 +45,7 @@ class ExpensePostgresFlywayIT {
                         "processed_events",
                         "categories",
                         "transactions",
+                        "budgets",
                         "import_batches",
                         "import_staged_rows",
                         "import_validation_errors",
@@ -57,6 +58,45 @@ class ExpensePostgresFlywayIT {
                 Integer.class);
         assertThat(seededCategories).isGreaterThanOrEqualTo(13);
         assertThat(seededRule).isEqualTo(1);
+    }
+
+    @Test
+    void budgetConstraintsEnforcePositiveLimitsValidPeriodAndPartialUniqueScopes() {
+        UUID userId = UUID.randomUUID();
+        UUID foodCat = UUID.fromString("00000000-0000-4000-8000-000000000102");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        """
+                        INSERT INTO budgets (
+                            id, user_id, category_id, period_ym, limit_amount, currency,
+                            rollover_enabled, version, created_at, updated_at
+                        ) VALUES (?, ?, ?, '2026-11', 0.0000, 'INR', FALSE, 0, NOW(), NOW())
+                        """,
+                        UUID.randomUUID(),
+                        userId,
+                        foodCat))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO budgets (
+                    id, user_id, category_id, period_ym, limit_amount, currency,
+                    rollover_enabled, version, created_at, updated_at
+                ) VALUES (?, ?, NULL, '2026-11', 50000.0000, 'INR', FALSE, 0, NOW(), NOW())
+                """,
+                UUID.randomUUID(),
+                userId);
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        """
+                        INSERT INTO budgets (
+                            id, user_id, category_id, period_ym, limit_amount, currency,
+                            rollover_enabled, version, created_at, updated_at
+                        ) VALUES (?, ?, NULL, '2026-11', 60000.0000, 'INR', FALSE, 0, NOW(), NOW())
+                        """,
+                        UUID.randomUUID(),
+                        userId))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

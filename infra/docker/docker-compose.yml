@@ -294,7 +294,10 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-finmind_local}
       RABBITMQ_PASS: ${RABBITMQ_PASS:-local_dev_rabbitmq_pw}
       IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
+      EXPENSE_SERVICE_URL: ${EXPENSE_SERVICE_URL:-http://expense-service:8083}
       FX_PROVIDER_ENABLED: ${FX_PROVIDER_ENABLED:-false}
+      SAVINGS_FORMULA_APPROVED: "false"
+      FINMIND_DATA_RIGHTS_EXECUTION_ENABLED: "false"
     ports:
       - "127.0.0.1:8084:8084"
     depends_on:
@@ -303,6 +306,10 @@ services:
       redis:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      expense-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health/readiness || exit 1"]

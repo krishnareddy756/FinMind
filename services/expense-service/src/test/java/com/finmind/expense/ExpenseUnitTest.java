@@ -154,4 +154,32 @@ class ExpenseUnitTest {
         assertThat(fp1).hasSize(64).isEqualTo(fp2);
         assertThat(fp1).isNotEqualTo(fpOtherUser);
     }
+
+    @Test
+    void budgetUtilizationUsesExactBigDecimalRoundingAndHandlesOverBudgetNegatives() {
+        var budget = new com.finmind.expense.domain.BudgetEntity(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.fromString("00000000-0000-4000-8000-000000000102"),
+                "2026-11",
+                new BigDecimal("3000.0000"),
+                "INR",
+                false,
+                null,
+                Instant.EPOCH);
+
+        var partial = com.finmind.expense.application.BudgetService.computeUtilization(
+                budget, "Food", new BigDecimal("1000.0000"));
+        assertThat(partial.limitAmount()).isEqualTo("3000.0000");
+        assertThat(partial.spentAmount()).isEqualTo("1000.0000");
+        assertThat(partial.remainingAmount()).isEqualTo("2000.0000");
+        assertThat(partial.utilizationPct()).isEqualTo("33.3333");
+        assertThat(partial.isOverBudget()).isFalse();
+
+        var exceeded = com.finmind.expense.application.BudgetService.computeUtilization(
+                budget, "Food", new BigDecimal("3450.7500"));
+        assertThat(exceeded.remainingAmount()).isEqualTo("-450.7500");
+        assertThat(exceeded.utilizationPct()).isEqualTo("115.0250");
+        assertThat(exceeded.isOverBudget()).isTrue();
+    }
 }
